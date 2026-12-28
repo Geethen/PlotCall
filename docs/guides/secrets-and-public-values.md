@@ -89,7 +89,7 @@ See [Earth Engine without labeller sign-in](gee-service-account.md) for the full
 
 1. Run `git config core.hooksPath` in the repository. It should print `.githooks`.
 2. Run `git status` after copying a test file called `test-key.json` into the folder. It should not appear as untracked.
-3. Open `app/plotcall.yaml` and `app/config.js` and search for `BEGIN PRIVATE KEY`. It must not be in either.
+3. Open `app/plotcall.yaml` and `app/config.js` and search for `PRIVATE KEY`. It must not be in either.
 
 ## Something went wrong
 
