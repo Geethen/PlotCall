@@ -207,7 +207,7 @@ For each point, the reader should:
 5. record confidence, applicable flags and notes;
 6. save and continue.
 
-External products are supporting evidence, not authoritative answers. The initial call is preserved separately when a reader later changes it after opening model-derived context.
+External products are supporting evidence, not authoritative answers. The model result can be opened only once the sample is saved. Changing a call after that replaces it, and the first one is not kept, so export the labels before any review round.
 
 `cannot interpret` means no defensible endpoint classification can be made. `unsure` means a best call is possible but evidence is weak or ambiguous. Keep those outcomes distinct during analysis.
 

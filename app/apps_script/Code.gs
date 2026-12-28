@@ -404,8 +404,7 @@ function doPost(e) {
       }
       var vals = isMapRow_(r) ? mapValues_(r, cols, now + '#' + j, longRows)
         : cols.map(function (c) {
-            var v = r[c];
-            return (v === undefined || v === null) ? '' : v;
+            return asText_(r[c]);
           });
       if (at >= nextRow) {
         appended[at - nextRow] = vals;      // twice in one POST: the later one
@@ -451,9 +450,9 @@ function logActivity_(body, n) {
   try {
     var sh = sheet_(LOG_NAME,
                     ['at', 'expert_id', 'labeller', 'campaign', 'batch_id', 'rows']);
-    sh.appendRow([new Date().toISOString(), body.expert_id || '',
-                  body.labeller || '', body.campaign || '',
-                  body.batch_id || '', n]);
+    sh.getRange(sh.getLastRow() + 1, 1, 1, 6)
+      .setValues([[new Date().toISOString(), body.expert_id, body.labeller,
+                   body.campaign, body.batch_id, n].map(asText_)]);
   } catch (err) { /* the log is a convenience; never fail a write for it */ }
 }
 
@@ -907,7 +906,7 @@ function doGet(e) {
       var who = sh.getRange(2, COL.expert_id + 1, n, 1).getValues();
       var held = [];
       for (var i = 0; i < n; i++)
-        if (!want || ids[i][0] === want)
+        if (!want || String(ids[i][0]) === want)
           held.push({ point_id: ids[i][1], expert_id: who[i][0] });
       return JSON.stringify({ ok: true, labelled: held });
     });
@@ -926,7 +925,7 @@ function doGet(e) {
     var batch = e.parameter.batch, campaign = e.parameter.campaign;
     var mine = [];
     for (var q = 0; q < n; q++) {
-      if (batch && data[q][COL.batch_id] !== batch) continue;
+      if (batch && String(data[q][COL.batch_id]) !== batch) continue;
       if (campaign && String(data[q][COL.campaign]) !== campaign) continue;
       if (String(data[q][COL.expert_id]) !== who) continue;
       var rec = {};

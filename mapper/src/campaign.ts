@@ -24,17 +24,8 @@ type Shared = { space(campaign: string, fileId?: string): string; REFERENCE_MAPS
 const g = globalThis as unknown as { LABEL_APP_CONFIG?: Config; LABEL_APP_CONFIG_ERRORS?: string[]; PlotCallConfig?: Shared;
   CampaignFile?: { batch(id: string, file: string): Promise<string> } };
 
+/** What a link may override is already in there: settings.js `fromLink`. */
 export const CFG: Config = { ...g.LABEL_APP_CONFIG };
-// The point mode's URL overrides (app.js), refused in the same places: nothing in a link may re-point a demo or a file.
-if (!CFG.demo && !CFG.fileId) {
-  const q = new URLSearchParams(globalThis.location?.search ?? "");
-  const c = CFG as Record<string, unknown>;
-  for (const [param, key] of [["sheetUrl"], ["manifest"], ["campaign"], ["submitToken"], ["eeProject"], ["eeClientId"], ["eeAuthMode"], ["eeTokenUrl"],
-    ["eeAuth", "eeAuthMode"], ["ee_project_id", "eeProject"], ["ee_client_id", "eeClientId"], ["zoom", "pointZoom"]] as [string, string?][]) {
-    const v = q.get(param);
-    if (v) c[key ?? param] = param === "zoom" ? Number(v) : v;
-  }
-}
 export const CONFIG_ERRORS: string[] = g.LABEL_APP_CONFIG_ERRORS ?? [];
 export const CAMPAIGN = CFG.campaign || "map";
 /** The name this campaign's work is stored under in this browser (settings.js `space`). */

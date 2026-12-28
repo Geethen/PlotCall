@@ -1126,6 +1126,8 @@ def test_every_dialog_action_is_wired(browser, server):
         page.click("#btn-skip")
         page.wait_for_timeout(250)
         for _ in range(6):
+            if page.is_visible("#loading"):   # it has the keyboard from here on
+                break
             page.keyboard.press("a")
             page.keyboard.press("z")
             page.keyboard.press("2")   # confidence: required to save

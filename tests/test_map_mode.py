@@ -276,3 +276,11 @@ def test_a_map_stored_the_wrong_way_round_is_refused(site, ann, across, down):  
         Image.new("L", image.size, 3).save(site.folder / "f2.tif", tiffinfo=tags)
     ann.get_by_test_id("map-files").set_input_files(site.folder / "f2.tif")
     ann.wait_for_selector("text=upside down")
+
+
+def test_a_link_with_another_address_stops_the_map(site):          # noqa: F811
+    site.configure(MAP, None)
+    page = site.open("map_app.html?sheetUrl=https://evil.example/exec")
+    page.wait_for_selector("text=asks for another address")
+    assert page.locator("canvas").count() == 0
+    assert not [u for u in site.asked if "evil.example" in u]

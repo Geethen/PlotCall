@@ -12,7 +12,8 @@ pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
 
 HARNESS = r"""
 const fs = require('fs'), vm = require('vm');
-const grids = {};
+const grids = {}, marked = {};           // `marked`: cells written as text
+const grids_name = g => Object.keys(grids).find(k => grids[k] === g);
 function makeSheet(grid) {
 const cell = (r, c) => ((grid[r - 1] || [])[c - 1] === undefined ? '' : grid[r - 1][c - 1]);
 const range = (r, c, h = 1, w = 1) => {
@@ -21,7 +22,8 @@ const range = (r, c, h = 1, w = 1) => {
     getValue: () => cell(r, c),
     setValues: v => { if (v.length !== h || v[0].length !== w) throw new Error('range size');
       v.forEach((row, i) => row.forEach((x, j) => {
-      if (typeof x === 'string' && x[0] === "'") x = x.slice(1);   // as Sheets does: "keep this as text"
+      if (typeof x === 'string' && x[0] === "'") {               // as Sheets does: "keep this as text"
+        marked[r - 1 + i + ',' + (c - 1 + j) + ',' + grids_name(grid)] = x; x = x.slice(1); }
       (grid[r - 1 + i] = grid[r - 1 + i] || [])[c - 1 + j] = x; })); return self; },
     setValue: v => { (grid[r - 1] = grid[r - 1] || [])[c - 1] = v; return self; },
   }, { get: (t, k) => t[k] || (() => self) });
@@ -54,12 +56,14 @@ vm.runInContext(fs.readFileSync('app/apps_script/Code.gs', 'utf8'), ctx);
 const out = JSON.parse(process.argv[2]).map(c => c.rows
   ? JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(c) }, parameter: {} }).text)
   : (t => { try { return JSON.parse(t); } catch (e) { return t; } })(ctx.doGet({ parameter: c }).text));
-console.log(JSON.stringify({ out, grid: grids[main] }));
+const asWritten = name => (grids[name] || []).map((r, i) => r.map((x, j) => marked[i + ',' + j + ',' + name] || x));
+const raw = process.argv[3] === 'raw';
+console.log(JSON.stringify({ out, grid: raw ? asWritten(main) : grids[main], log: asWritten('activity') }));
 """
 
 
-def run(calls, grid=()):
-    got = subprocess.run([NODE, "-e", HARNESS, json.dumps(list(grid)), json.dumps(calls)],
+def run(calls, grid=(), raw=False):
+    got = subprocess.run([NODE, "-e", HARNESS, json.dumps(list(grid)), json.dumps(calls), "raw" if raw else ""],
                          cwd=ROOT, capture_output=True, text=True)
     assert got.returncode == 0, got.stderr
     return json.loads(got.stdout)
@@ -132,3 +136,16 @@ def test_checked_marks_are_kept_per_campaign():
     assert out[1]["accepted"] == ["a1", "a1"]
     assert len(out[2]["checked"]) == 1 and not out[2]["checked"][0]["cleared_at"]
     assert out[4]["checked"][0]["cleared_at"]
+
+
+def test_a_points_text_is_stored_as_typed():
+    """Sheets reads a bare "0012" as 12 and "=..." as a formula, unless told it is text."""
+    sent = label("0012", batch_id="007", notes="=1+1", labeller="=2+2", confidence=2, lon=10.5)
+    ask = {"action": "mine", "batch": "007", "expert": "e1"}
+    got = run([{"rows": [sent], "labeller": "=2+2"}, {"rows": [sent]}, ask], raw=True)
+    row = dict(zip(got["grid"][0], got["grid"][1]))
+    assert len(got["grid"]) == 2                        # saved twice, one row
+    assert (row["point_id"], row["notes"], row["labeller"]) == ("'0012", "'=1+1", "'=2+2")
+    assert (row["confidence"], row["lon"], row["class_2018"]) == (2, 10.5, "")
+    assert got["log"][1][2] == "'=2+2"
+    assert run([{"rows": [sent]}, ask])["out"][1]["rows"][0]["point_id"] == "0012"

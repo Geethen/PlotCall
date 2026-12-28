@@ -46,7 +46,7 @@ The repository contains the static application, batch builders, optional evidenc
 PlotCall makes several parts of a visual-interpretation protocol explicit:
 
 - **Spatial support:** the yellow polygon is the exact Sentinel-2 grid cell being classified. Wider map guides provide context but are not the labelled unit.
-- **Independent interpretation:** the model value under assessment is hidden until after the initial call. This reduces anchoring.
+- **Independent interpretation:** the model value under assessment is hidden until the sample has been saved. This reduces anchoring. A call changed afterwards replaces the first one.
 - **Consistent evidence:** both endpoint years use the same display controls, and optional time-series and auxiliary products are presented as supporting evidence rather than ground truth.
 - **Traceable decisions:** exports include the two class calls, transition, confidence, flags, notes, reader, batch and timestamp.
 - **Agreement sampling:** batches can assign some points to more than one reader, allowing inter-reader agreement to be estimated.
@@ -141,7 +141,7 @@ These guides walk through the steps that need a Google or GitHub account, writte
 3. Assign readers and a deliberate overlap fraction.
 4. Add optional evidence using documented dataset versions and processing parameters.
 5. Run calibration batches with agreed reference interpretations.
-6. Collect labels, preserving the initial independent call.
+6. Collect labels, and export them before any review that may change them: a changed call replaces the first.
 7. Estimate completion, disagreement and yield by acquisition channel.
 8. Resolve or model disagreement according to a protocol specified before analysis.
 

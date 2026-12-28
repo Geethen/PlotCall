@@ -575,6 +575,40 @@
     return /^[a-z0-9-]{1,40}$/.test(name) ? { url: 'demo/' + name + '.yaml', name } : null;
   }
 
+  //: Settings a link may set, `?zoom=14`, so one deployed page can serve several
+  //: campaigns. The second list is GeoLibre's and older spellings of the same.
+  const LINK_KEYS = ['sheetUrl', 'manifest', 'campaign', 'eeProject', 'eeClientId',
+                     'submitToken', 'eeAuthMode', 'eeTokenUrl'];
+  const LINK_ALSO = { eeAuth: 'eeAuthMode', ee_project_id: 'eeProject', ee_client_id: 'eeClientId' };
+  //: Where labels are sent and points are read from. Anybody can write a link, so
+  //: these may only name this same site, or exactly what is configured. (Not "the
+  //: same host": everybody's Google Sheet script is on script.google.com.)
+  const LINK_PLACES = ['sheetUrl', 'eeTokenUrl', 'manifest', 'batch'];
+
+  /** Apply the page's own address to `config`.
+   *  @return {string[]} what it asked for and may not have; then nothing is applied */
+  function fromLink(config, href) {
+    const here = new URL(href), q = here.searchParams;
+    const at = v => { try { return new URL(v, here); } catch (e) { return null; } };
+    const allowed = k => {
+      const to = at(q.get(k));
+      if (!to) return false;
+      if (to.protocol === here.protocol && to.host === here.host) return true;
+      if (k !== 'batch') return !!config[k] && to.href === (at(config[k]) || {}).href;
+      const list = config.manifest && at(config.manifest);
+      return !!list && to.href.startsWith(new URL('.', list).href);
+    };
+    const refused = LINK_PLACES.filter(k => q.get(k) && !allowed(k));
+    if (refused.length)
+      return refused.map(k => 'The link that opened this page asks for another address (' + k + '='
+        + q.get(k) + '), which could send your labels to somebody else. Open the page without it, '
+        + 'or ask your coordinator for a new link');
+    for (const k of LINK_KEYS) if (q.get(k)) config[k] = q.get(k);
+    for (const k of Object.keys(LINK_ALSO)) if (q.get(k)) config[LINK_ALSO[k]] = q.get(k);
+    if (q.get('zoom')) config.pointZoom = Number(q.get('zoom'));
+    return [];
+  }
+
   /** The same configuration with nowhere to send a label: its own campaign name,
    *  the bundled points, and no backend. Earth Engine keeps its token source. */
   function demoConfig(config, name) {
@@ -662,10 +696,12 @@
     // whatever other campaign forgot too.
     if (parsed.config.dates && !merged.campaign && !parsed.errors.length)
       errors.push('project.campaign: required, a short name stored on every label');
+    // Nothing in a link may re-point a demo or a campaign file.
+    if (!demo) errors.push(...fromLink(merged, win.location.href));
     win.LABEL_APP_CONFIG = merged;
     win.LABEL_APP_CONFIG_ERRORS = errors.concat(parsed.errors);
   }
 
-  return { fromYaml, parse, merge, boot, demoSource, demoConfig, space, PREVIEW_KEY, cssName, parseWhen, MODES, FLAG_KEYS, AUTO_KEYS,
+  return { fromYaml, parse, merge, boot, fromLink, demoSource, demoConfig, space, PREVIEW_KEY, cssName, parseWhen, MODES, FLAG_KEYS, AUTO_KEYS,
            STYLED, DEFAULT_DATES, ALL_EVIDENCE, REFERENCE_MAPS, LAYER_TYPES, REDUCERS };
 });

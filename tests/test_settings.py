@@ -128,3 +128,39 @@ console.log(JSON.stringify(C.demoConfig({campaign: 'real', sheetUrl: 'https://s/
   submitToken: 't', manifest: 'batches/index.json'}, 'preview')));""")
     assert (got["sheetUrl"], got["submitToken"], got["campaign"]) == ("", "", "preview")
     assert got["manifest"] == "demo/index.json" and got["eeTokenUrl"] == "https://s/exec"
+
+
+HERE = "https://me.example/app/label_app.html"
+SHEET = "https://script.google.com/macros/s/MINE/exec"
+
+
+def from_link(query, here=HERE):
+    return node("""const C = require('./app/js/settings.js');
+const config = {campaign: 'real', sheetUrl: process.argv[2], manifest: 'batches/index.json'};
+console.log(JSON.stringify([C.fromLink(config, process.argv[1]), config]));""", here + "?" + query, SHEET)
+
+
+@pytest.mark.parametrize("query", [
+    "sheetUrl=https://evil.example/exec",
+    "sheetUrl=//evil.example/exec",
+    "sheetUrl=%5C%5Cevil.example/exec",
+    "sheetUrl=http://me.example/exec",
+    "sheetUrl=https://script.google.com/macros/s/THEIRS/exec",
+    "sheetUrl=data:text/plain,x",
+    "eeTokenUrl=https://evil.example/t",
+    "manifest=https://evil.example/index.json",
+    "batch=https://evil.example/b.json",
+    "campaign=other&sheetUrl=https://evil.example/exec",
+])
+def test_a_link_cannot_send_labels_elsewhere(query):
+    errors, config = from_link(query)
+    assert len(errors) == 1 and "another address" in errors[0]
+    assert config == {"campaign": "real", "sheetUrl": SHEET, "manifest": "batches/index.json"}
+
+
+def test_a_link_may_still_choose_within_the_site():
+    errors, config = from_link(f"sheetUrl={SHEET}&campaign=north&zoom=12&ee_project_id=p"
+                               "&batch=batches/b1.json&manifest=/other/index.json")
+    assert errors == []
+    assert (config["campaign"], config["pointZoom"], config["eeProject"]) == ("north", 12, "p")
+    assert (config["sheetUrl"], config["manifest"]) == (SHEET, "/other/index.json")

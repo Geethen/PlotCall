@@ -18,7 +18,7 @@ if ((window as { PLOTCALL_LEAVING?: boolean }).PLOTCALL_LEAVING) {
   const h = document.createElement("h1"), list = document.createElement("ul"), p = document.createElement("p");
   h.textContent = "The campaign's settings need fixing before anyone labels";
   list.append(...CONFIG_ERRORS.map((e) => Object.assign(document.createElement("li"), { textContent: e })));
-  p.textContent = "Change them on the Setup page or in plotcall.yaml, then reload.";
+  p.textContent = "Change them on the Setup page or in plotcall.yaml, or open the page with a different link, then reload.";
   root.append(h, list, p);
 } else {
   createRoot(root).render(

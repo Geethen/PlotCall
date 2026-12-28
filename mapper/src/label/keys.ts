@@ -95,6 +95,8 @@ export function useLabelKeys(actions: KeyActions, saveFromNotes: () => void): vo
     const onTab = (e: KeyboardEvent) => { if (e.key === "Tab") focusFromKeyboard = true; };
     const onKey = (e: KeyboardEvent) => {
       const a = ref.current;
+      // The name prompt owns the keyboard: nothing may be labelled behind it.
+      if (document.querySelector('[aria-modal="true"]')) return;
       if (e.key === "Escape") {
         if (!a.closeHelp() && !a.cancelDraw()) (document.activeElement as HTMLElement | null)?.blur();
         return;

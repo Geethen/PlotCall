@@ -483,3 +483,37 @@ def test_a_dropped_campaign_file_is_checked_first(site):
     page.evaluate(drop, json.dumps({**f, "yaml": "classes: [{id: a}, {id: a}]"}))
     page.wait_for_selector("text=This campaign file has a problem")
     assert page.evaluate("id => CampaignFile.held(id).created", f["id"]) == f["created"]
+
+
+def test_a_link_with_another_address_stops_the_app(site):
+    """A label waiting to be sent must not follow a link to somebody else's server."""
+    page = start(site)
+    page.evaluate("localStorage.setItem('recover-labels:outbox', JSON.stringify({k: {point_id: 'x', notes: 'private'}}))")
+    base = page.url.split("/label_app")[0]
+    page.goto(base + "/label_app.html?sheetUrl=https://evil.example/exec&expert=e1")
+    page.wait_for_selector("text=asks for another address")
+    page.wait_for_timeout(1500)
+    assert not [u for u in site.asked if "evil.example" in u]
+    assert page.evaluate("CFG.sheetUrl") != "https://evil.example/exec"
+
+
+def test_keys_do_nothing_behind_a_dialog(site):
+    page = start(site)
+    page.evaluate("setLoading('Read this', 'first')")
+    page.mouse.click(5, 5)
+    for key in ("a", "3", "Enter", "ArrowRight"):
+        page.keyboard.press(key)
+    assert page.evaluate("[S.i, SCHEME.any(cur), cur.conf, Object.keys(S.labels).length]") == [0, False, None, 0]
+    page.keyboard.press("Escape")
+    page.keyboard.press("a")
+    assert page.evaluate("SCHEME.any(cur)") is True
+
+
+def test_the_model_result_waits_for_the_label(site):
+    page = start(site)
+    page.evaluate("S.points[0].prior = {forest: 0.9}; goTo(0)")
+    assert not page.is_visible("#model-hint")
+    assert "0.9" not in page.text_content("#model-hint-body")
+    page.evaluate("S.labels[S.points[0].id] = {point_id: S.points[0].id}; goTo(0)")
+    assert page.is_visible("#model-hint")
+    assert "0.900" in page.text_content("#model-hint-body")

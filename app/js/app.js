@@ -81,18 +81,8 @@ const CFG = Object.assign({
   experts: []
 }, window.LABEL_APP_CONFIG || {});
 
-// URL overrides, so one deployed file can serve several campaigns.
-{
-  const q = new URLSearchParams(CFG.demo || CFG.fileId ? '' : location.search);   // see demoConfig
-  for (const k of ['sheetUrl', 'manifest', 'campaign', 'eeProject', 'eeClientId',
-                   'submitToken', 'eeAuthMode', 'eeTokenUrl'])
-    if (q.get(k)) CFG[k] = q.get(k);
-  if (q.get('eeAuth')) CFG.eeAuthMode = q.get('eeAuth');
-  // GeoLibre's spelling of the same two, so a link written for either app works.
-  if (q.get('ee_project_id')) CFG.eeProject = q.get('ee_project_id');
-  if (q.get('ee_client_id')) CFG.eeClientId = q.get('ee_client_id');
-  if (q.get('zoom')) CFG.pointZoom = Number(q.get('zoom'));
-}
+// What a link may override (`?campaign=`, `?zoom=`...) is already in there:
+// js/settings.js `fromLink`.
 
 // ── the legend ──────────────────────────────────────────────────────────────
 // The only legend common to habloss_main, habloss_landwater and recover
@@ -2142,12 +2132,12 @@ function renderSecondBanner(p) {
     + 'independently.';
 }
 
-// The posterior and the conformal set, behind a closed <details>. See the header
-// comment: on this target a confident model is not evidence, it is the thing
+// The posterior and the conformal set, not offered until the point is saved and
+// then behind a closed <details>. See the header comment: on this target a confident model is not evidence, it is the thing
 // being corrected.
 function renderModelHint(p) {
   const el = $('model-hint');
-  if (!p.prior && !p.conformal_set) { el.style.display = 'none'; return; }
+  if (!revealed(p) || (!p.prior && !p.conformal_set)) { el.style.display = 'none'; return; }
   el.style.display = '';
   el.open = false;
   let html = '';
@@ -8498,6 +8488,9 @@ function initKeys() {
       if (!loadingBlocks()) hideLoading();
       return;
     }
+    // Any other dialog owns the keyboard too. A click beside its button moves the
+    // focus to the page, and the keys then answered the sample hidden behind it.
+    if ($('loading').style.display !== 'none') return;
     if (inField(e)) {
       // Enter still saves from the notes box; everything else is typing.
       if (e.key === 'Enter' && e.target.id === 'notes' && (e.ctrlKey || e.metaKey)) {
@@ -8895,8 +8888,8 @@ async function boot() {
   const cfgErrors = window.LABEL_APP_CONFIG_ERRORS || [];
   if (cfgErrors.length) {
     setLoadingGate('The campaign configuration has errors',
-      '<div class="sub left"><p>Fix these in <code>plotcall.yaml</code> and '
-      + 'reload. Nothing has been labelled or sent.</p><ul>'
+      '<div class="sub left"><p>Fix these in <code>plotcall.yaml</code>, or in the '
+      + 'link that was opened, and reload. Nothing has been labelled or sent.</p><ul>'
       + cfgErrors.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>');
     return;
   }

@@ -11,7 +11,7 @@ You need this if you have a classified map and want to make it better: look at i
 
 ## 1. Export the model's map
 
-The map needs one class code per pixel, 10 m cells, and a WGS 84 UTM projection.
+The map needs one class code per pixel, 10 m cells, and a WGS 84 UTM projection. In the code below, `classified` is your map.
 
 From R:
 
@@ -21,7 +21,19 @@ writeRaster(classified, "map_round1.tif", filetype = "COG", datatype = "INT1U", 
             gdal = "OVERVIEW_RESAMPLING=NEAREST")
 ```
 
-From Earth Engine:
+From Python, where `classified` is an array of codes on the grid of `features.tif`, with 255 for no data:
+
+```python
+import rasterio
+
+with rasterio.open("features.tif") as f:
+    grid = dict(crs=f.crs, transform=f.transform, width=f.width, height=f.height)
+with rasterio.open("map_round1.tif", "w", driver="COG", dtype="uint8", count=1, nodata=255,
+                   overview_resampling="nearest", **grid) as out:
+    out.write(classified.astype("uint8"), 1)
+```
+
+From Earth Engine, in the Code Editor:
 
 ```js
 Export.image.toDrive({
@@ -32,7 +44,18 @@ Export.image.toDrive({
 });
 ```
 
-If your raster has another projection, use `project(x, "EPSG:32632", method = "near", res = 10)` in R first. `near` and `NEAREST` keep the codes intact: any other method averages them into classes that are not there.
+From Earth Engine, in Python:
+
+```python
+ee.batch.Export.image.toDrive(
+    image=classified.unmask(255, False).toByte(),     # 255 = no data
+    description="map_round1", region=region,
+    scale=10, crs="EPSG:32632",                       # your own UTM zone
+    maxPixels=1e13, formatOptions={"cloudOptimized": True, "noData": 255},
+).start()
+```
+
+If your raster has another projection, use `project(classified, "EPSG:32632", method = "near", res = 10)` in R first. `near` and `NEAREST` keep the codes intact: any other method averages them into classes that are not there.
 
 ## 2. Set up
 
@@ -77,33 +100,88 @@ Open **Export, import and label colours**, and press the button for the **cells*
 
 Cells from one shape are close together and very alike. Split training and test data by `point_id`, never by row, or the test looks far better than it is.
 
-The code below uses `class_2024`. Put your own date there: the table's header has the exact name.
+The code below trains a random forest and makes the new map, `classified`. Three things in it are yours to change:
 
-In R, with your predictors in `features.tif`:
+- `class_2024`: the table's header has your own date. For a map of change, use `transition`, with names such as `"forest -> built"`;
+- `codes`: the value each class has in the map, as on the Setup page. The names are the ones in the table. Keep the same values every round;
+- `my-map_map_cells.csv` and `features.tif`: your table, and a raster of your predictors.
+
+To keep the data the model was first trained on, add its rows to `train` before fitting.
+
+### In R
+
+Once: `install.packages(c("terra", "ranger"))`.
 
 ```r
 library(terra); library(ranger)
+codes <- c("forest" = 1, "cropland" = 2, "built" = 3)
+
 cells <- read.csv("my-map_map_cells.csv", colClasses = c(point_id = "character"))
+cells$class <- cells$class_2024
+stopifnot(cells$class %in% names(codes))          # every class in the table needs a code
 # at most 50 cells from each shape, so that one large polygon does not outweigh the rest
 cells <- do.call(rbind, lapply(split(cells, cells$point_id), \(d) d[sample(nrow(d), min(50, nrow(d))), ]))
-x     <- rast("features.tif")
+
+x <- rast("features.tif")
+names(x) <- make.names(names(x), unique = TRUE)
 pts   <- project(vect(cells, geom = c("lon", "lat"), crs = "EPSG:4326"), crs(x))
-# class_2024: your own date. For a model of change, use cells$transition
-train <- na.omit(data.frame(class = factor(cells$class_2024), extract(x, pts, ID = FALSE)))
-# train <- rbind(old_training, train)     # keep the data the model was first trained on
+train <- na.omit(data.frame(class = factor(cells$class), extract(x, pts, ID = FALSE)))
 model <- ranger(class ~ ., train)
+
+to_codes   <- \(model, data, ...) unname(codes[as.character(predict(model, data)$predictions)])
+classified <- predict(x, model, fun = to_codes, na.rm = TRUE)
 ```
 
-Earth Engine classifiers need the class as a number. After thinning the cells as above, add one in R, and note which is which:
+### In Python
+
+Once: `pip install pandas rasterio scikit-learn`.
+
+```python
+import numpy as np, pandas as pd, rasterio
+from rasterio.warp import transform
+from sklearn.ensemble import RandomForestClassifier
+
+codes = {"forest": 1, "cropland": 2, "built": 3}
+
+cells = pd.read_csv("my-map_map_cells.csv")
+cells["code"] = cells["class_2024"].map(codes)
+assert cells["code"].notna().all(), "every class in the table needs a code"
+# at most 50 cells from each shape, so that one large polygon does not outweigh the rest
+cells = cells.sample(frac=1).groupby("point_id").head(50)
+
+with rasterio.open("features.tif") as f:
+    xs, ys = transform("EPSG:4326", f.crs, cells["lon"].tolist(), cells["lat"].tolist())
+    train = np.array([v.astype("float32").filled(np.nan) for v in f.sample(zip(xs, ys), masked=True)])
+    ok = np.isfinite(train).all(axis=1)
+    model = RandomForestClassifier(500, n_jobs=-1).fit(train[ok], cells["code"][ok].astype(int))
+
+    classified = np.full((f.height, f.width), 255, "uint8")
+    for _, window in f.block_windows(1):          # a piece at a time, so a large raster fits in memory
+        bands = f.read(window=window, masked=True).astype("float32").filled(np.nan)
+        pixels = bands.reshape(f.count, -1).T
+        ok = np.isfinite(pixels).all(axis=1)
+        if ok.any():
+            piece = np.full(len(pixels), 255, "uint8")
+            piece[ok] = model.predict(pixels[ok])
+            classified[window.toslices()] = piece.reshape(bands.shape[1:])
+```
+
+### In Earth Engine
+
+Earth Engine needs the class as a number, so write a table with the codes first. In R, after thinning the cells as above:
 
 ```r
-f <- factor(cells$class_2024)      # your own date; with two dates and a model of change, use cells$transition
-cells$code <- as.integer(f)
-data.frame(code = seq_along(levels(f)), class = levels(f))
+cells$code <- codes[cells$class]
 write.csv(cells, "cells_for_ee.csv", row.names = FALSE)
 ```
 
-Upload it in the Code Editor under **Assets → New → CSV file**. In the advanced options, set the X column to `lon` and the Y column to `lat`. Then:
+Or in Python:
+
+```python
+cells.to_csv("cells_for_ee.csv", index=False)
+```
+
+Upload it in the Code Editor under **Assets → New → CSV file**. In the advanced options, set the X column to `lon` and the Y column to `lat`. Then, with your predictors as the bands of the image `features`:
 
 ```js
 var cells = ee.FeatureCollection('projects/YOUR-PROJECT/assets/cells_for_ee');
@@ -112,9 +190,21 @@ var model = ee.Classifier.smileRandomForest(200).train(training, 'code', feature
 var classified = features.classify(model);
 ```
 
+The same in Python (once: `pip install earthengine-api`, then `earthengine authenticate`):
+
+```python
+import ee
+ee.Initialize(project="YOUR-PROJECT")
+
+cells = ee.FeatureCollection("projects/YOUR-PROJECT/assets/cells_for_ee")
+training = features.sampleRegions(collection=cells, properties=["code", "point_id"], scale=10, tileScale=4)
+model = ee.Classifier.smileRandomForest(200).train(training, "code", features.bandNames())
+classified = features.classify(model)
+```
+
 ## 5. Go round again
 
-Export the new map under a new name and open it. With both maps open, **Show only where it differs from** shows what the new round changed. For that, give both exports the same extent. It works for maps up to 40 million cells. Your labels stay, so each round adds to the last.
+Export `classified` as in step 1, under a new name such as `map_round2.tif`, and open it. With both maps open, **Show only where it differs from** shows what the new round changed. For that, give both exports the same extent. It works for maps up to 40 million cells. Your labels stay, so each round adds to the last.
 
 Stop when a round changes little. Then validate with [a new sample of points](prepare-points.md).
 

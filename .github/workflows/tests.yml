@@ -23,6 +23,8 @@ on:
       - 'tests/test_apps_script.py'
       - 'tests/test_configured_app.py'
       - 'tests/test_map_mode.py'
+      - 'tests/test_guide_code.py'
+      - 'docs/guides/improve-a-map.md'
       - 'mapper/**'
       - 'plotcall.py'
       - 'examples/**'
@@ -46,6 +48,8 @@ on:
       - 'tests/test_apps_script.py'
       - 'tests/test_configured_app.py'
       - 'tests/test_map_mode.py'
+      - 'tests/test_guide_code.py'
+      - 'docs/guides/improve-a-map.md'
       - 'mapper/**'
       - 'plotcall.py'
       - 'examples/**'
@@ -119,7 +123,7 @@ jobs:
           # pixel. The lazy import is what hid it -- every module still
           # imported, so the failure landed test by test rather than at
           # collection, and the geo env has pyproj so it passed locally.
-          pip install pytest pandas playwright pillow pyproj pyyaml
+          pip install pytest pandas playwright pillow pyproj pyyaml rasterio scikit-learn
           playwright install --with-deps chromium
 
       - name: Check the app's script files and the configurations
@@ -160,7 +164,8 @@ jobs:
                  tests/test_label_cell.py tests/test_label_rounds.py \
                  tests/test_label_batches.py tests/test_settings.py \
                  tests/test_local_server.py tests/test_apps_script.py \
-                 tests/test_configured_app.py tests/test_map_mode.py -q --tb=short | tee result.txt
+                 tests/test_configured_app.py tests/test_map_mode.py \
+                 tests/test_guide_code.py -q --tb=short | tee result.txt
           if grep -qE '^[0-9]+ skipped' result.txt; then
             echo "::error::every test skipped -- chromium or node did not install"
             exit 1
