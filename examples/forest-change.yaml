@@ -1,0 +1,62 @@
+# Two dates, forest focus, with Sentinel-2 evidence and extra map layers.
+# Shows each kind of layer. Earth Engine layers need a connected account; the
+# others do not.
+project:
+  campaign: forest-change
+  title: Forest change 2019 to 2023
+
+labelling:
+  dates:
+    - { label: "2019", date: 2019-07-01, hint: "Use the growing season" }
+    - { label: "2023", date: 2023-07-01, hint: "Use the growing season" }
+
+classes:
+  - { id: forest,     name: Forest,     colour: "#1b7837", hint: "natural or semi-natural forest" }
+  - { id: plantation, name: Plantation, colour: "#80b918", hint: "rows, even age, sharp edges" }
+  - { id: cleared,    name: Cleared,    colour: "#e8590c", hint: "recently felled, stumps or bare soil" }
+  - { id: other,      name: Other land, colour: "#868e96", hint: "everything else" }
+
+rules:
+  - "A clear-cut that has been **replanted** is Plantation, not Cleared."
+
+evidence:
+  wayback: true
+  spectral_signature: true
+  time_series: dense
+  sentinel2_chips: true
+  reference_maps: [forest, dynamic_world]
+  years: 2017-2025
+
+layers:
+  # Any Earth Engine image: the same band, min, max and palette as Map.addLayer.
+  - name: Canopy height 2020 (ETH)
+    type: gee_image
+    asset: users/nlang/ETH_GlobalCanopyHeight_2020_10m_v1
+    min: 0
+    max: 40
+    palette: ["#ffffe5", "#78c679", "#004529"]
+    note: metres
+
+  # One layer per label date, from an annual collection, with named classes.
+  - name: MODIS land cover
+    type: gee_collection
+    asset: MODIS/061/MCD12Q1
+    bands: LC_Type5
+    per_date: true
+    values:
+      - { value: 1, label: evergreen needleleaf, colour: "#05450a" }
+      - { value: 2, label: evergreen broadleaf,  colour: "#086a10" }
+      - { value: 3, label: deciduous needleleaf, colour: "#54a708" }
+      - { value: 4, label: deciduous broadleaf,  colour: "#78d203" }
+
+  # Any map tiles. `basemap: true` puts it in the basemap list instead.
+  - name: OpenTopoMap
+    type: xyz
+    url: https://a.tile.opentopomap.org/{z}/{x}/{y}.png
+    attribution: OpenTopoMap (CC-BY-SA)
+    basemap: true
+    max_zoom: 17
+
+experts:
+  - { id: e1, name: Interpreter 1 }
+  - { id: e2, name: Interpreter 2 }

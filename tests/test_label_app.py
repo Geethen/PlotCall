@@ -48,6 +48,18 @@ APP_DIR = Path(__file__).parents[1] / "app"
 APP_HTML = APP_DIR / "label_app.html"
 CODE_GS = APP_DIR / "apps_script" / "Code.gs"
 
+
+def _app_src() -> str:
+    """The app's JavaScript as the browser loads it: label_app.html (its inline
+    boot script and markup) then js/*.js in the order the page's <script src>
+    tags list them. Joined with a newline so no file runs into the next."""
+    html = (APP_DIR / "label_app.html").read_text(encoding="utf-8")
+    srcs = re.findall(r'<script src="(js/[^"]+)"', html)
+    return "\n".join([html] + [(APP_DIR / s).read_text(encoding="utf-8") for s in srcs])
+
+
+APP_SRC = _app_src()
+
 COLS = ["campaign", "batch_id", "point_id", "lon", "lat", "class_2018",
         "class_2024", "transition", "is_change", "flags", "confidence", "notes",
         "channel", "rank", "score", "labeller", "labelled_at",
@@ -329,7 +341,7 @@ FIXTURE_CONFIG = """window.LABEL_APP_CONFIG = {
 };"""
 
 
-def stub_config(ctx, js=EMPTY_CONFIG):
+def stub_config(ctx, js=EMPTY_CONFIG, shipped_yaml=False):
     """Pin config.js for a test that asserts on a particular configuration.
 
     The fixture serves `app/` as it stands, so a test that says "unconfigured"
@@ -344,11 +356,20 @@ def stub_config(ctx, js=EMPTY_CONFIG):
     # every test below the real deployment's config instead of this one.
     ctx.route("**/config.js*", lambda route: route.fulfill(
         status=200, content_type="application/javascript", body=js))
+    # The same for the shipped plotcall.yaml: 404 is "no such file", so these
+    # tests run on the built-in legend and dates. tests/test_configured_app.py
+    # covers the configured app.
+    if not shipped_yaml:
+        ctx.route("**/plotcall.yaml*", lambda route: route.fulfill(status=404, body=""))
 
 
+# Every context bypasses the page's CSP. The app's `script-src` (no
+# 'unsafe-eval') is deliberate, but Playwright's `wait_for_function("...")`
+# compiles its string predicate with eval inside the page, so under the real
+# policy every polling wait throws EvalError. This is the harness, not the app.
 def open_app(browser, base, who=None, fresh=True, batch="/batch.json",
              skip_intro=True, config_js=FIXTURE_CONFIG, extra="",
-             hide_loading=True):
+             hide_loading=True, shipped_yaml=False):
     """A page with the mock batch loaded. Does not wait on the map.
 
     The map needs WebGL and a CDN; the batch, the outbox and the sheet pull do
@@ -360,9 +381,9 @@ def open_app(browser, base, who=None, fresh=True, batch="/batch.json",
     will accept -- the header is a roster dropdown, not a text box, precisely so
     that "Ann", "ann" and "Ann " cannot be three experts.
     """
-    ctx = browser.new_context() if fresh else browser.contexts[0]
+    ctx = browser.new_context(bypass_csp=True) if fresh else browser.contexts[0]
     if config_js is not None:
-        stub_config(ctx, config_js)
+        stub_config(ctx, config_js, shipped_yaml)
     if skip_intro:
         # The first-run overlay is tested on its own; everywhere else it is in
         # the way, exactly as it would be for a returning labeller.
@@ -1247,13 +1268,13 @@ def test_the_inspector_decodes_class_codes_and_reports_a_mask_as_an_answer(
     base, _ = server
     page, ctx = open_app(browser, base, who="ida")
     try:
-        assert page.evaluate("() => INSP_CODES.dw24(6)") == "built"
-        assert page.evaluate("() => INSP_CODES.wc(40)") == "cropland"
+        assert page.evaluate("() => EE_LAYERS.dw24.decode(6)") == "built"
+        assert page.evaluate("() => EE_LAYERS.wc.decode(40)") == "cropland"
         # ESRI remaps its non-contiguous codes onto 0..8 before it paints, and
         # the inspector has to decode the REMAPPED value
-        assert page.evaluate("() => INSP_CODES.esri24(3)") == "crops"
-        assert page.evaluate("() => INSP_UNITS.hansen(21)") == "cleared in 2021"
-        assert "m²" in page.evaluate("() => INSP_UNITS.ghsl(1732)")
+        assert page.evaluate("() => EE_LAYERS.esri24.decode(3)") == "crops"
+        assert page.evaluate("() => EE_LAYERS.hansen.decode(21)") == "cleared in 2021"
+        assert "m²" in page.evaluate("() => EE_LAYERS.ghsl.decode(1732)")
 
         masked = page.evaluate(
             "() => inspOverlayHTML(EE_LAYERS.dwbuilt, { ov_built: null })")
@@ -1390,7 +1411,7 @@ def test_the_lightbox_leaves_the_linked_readings_on_screen(browser, server):
     """Stepping years in the lightbox always drove the spectral profile and the
     chart; an `inset: 0` backdrop rendered that invisible."""
     base, _ = server
-    ctx = browser.new_context(viewport={"width": 1500, "height": 850})
+    ctx = browser.new_context(bypass_csp=True, viewport={"width": 1500, "height": 850})
     stub_config(ctx, FIXTURE_CONFIG)
     ctx.add_init_script(
         "try { localStorage.setItem('recover-labels:seen-intro','1'); } catch (e) {}")
@@ -1687,7 +1708,7 @@ def test_the_sign_in_libraries_load_before_the_click(browser, server):
     Needs network access to Google's CDNs; skips without it.
     """
     base, _ = server
-    ctx = browser.new_context()
+    ctx = browser.new_context(bypass_csp=True)
     ctx.add_init_script(
         "try { localStorage.setItem('recover-labels:seen-intro','1'); } catch (e) {}")
     page = ctx.new_page()
@@ -1724,7 +1745,7 @@ def test_sign_in_stops_when_only_the_project_is_missing(browser, server):
     library prefetch (which needs Google's CDN) never starts.
     """
     base, _ = server
-    ctx = browser.new_context()
+    ctx = browser.new_context(bypass_csp=True)
     ctx.add_init_script(
         "try { localStorage.setItem('recover-labels:seen-intro','1'); } catch (e) {}")
     stub_config(ctx)          # config.js must not supply the project either
@@ -1851,7 +1872,7 @@ def ee_page(browser, base, sheet_url="/mock", extra="", config_js=EMPTY_CONFIG):
     The block is the assertion: this path must reach Earth Engine without ever
     touching accounts.google.com, so the route records anything that tries.
     """
-    ctx = browser.new_context()
+    ctx = browser.new_context(bypass_csp=True)
     ctx.add_init_script(
         "try { localStorage.setItem('recover-labels:seen-intro','1'); } catch (e) {}")
     stub_config(ctx, config_js)
@@ -2704,8 +2725,8 @@ SPRITE_PNG = _sprite_png()
 def _js_const(name: str) -> str:
     """The literal a top-level `const NAME = ...;` is assigned in the app."""
     m = re.search(rf"^const {re.escape(name)} = (.+?);\s*$",
-                  APP_HTML.read_text(encoding="utf-8"), re.M)
-    assert m, f"{name} not found in label_app.html"
+                  APP_SRC, re.M)
+    assert m, f"{name} not found in the app's JS (label_app.html, js/*.js)"
     return m.group(1)
 
 
@@ -2961,7 +2982,7 @@ def test_the_legend_teaches_the_cribsheets_load_bearing_carve_outs(browser, serv
       not in the typology.
     """
     base, _ = server
-    page, ctx = open_app(browser, base, who="zed")
+    page, ctx = open_app(browser, base, who="zed", shipped_yaml=True)
     try:
         page.evaluate("document.querySelector('details.legend').open = true")
         body = page.text_content("#legend-body").lower()
@@ -3009,7 +3030,7 @@ def test_the_full_definitions_are_one_click_from_the_call(browser, server):
     it. Overridable per deployment, with a default so a dragged-in copy of app/
     still has it."""
     base, _ = server
-    page, ctx = open_app(browser, base, who="zed")
+    page, ctx = open_app(browser, base, who="zed", shipped_yaml=True)
     try:
         href = page.get_attribute("#legend-crib", "href")
         assert href and href.startswith("https://"), href
@@ -3166,7 +3187,7 @@ def test_wayback_is_a_basemap_and_stays_under_the_overlays(browser, server):
 def test_the_two_layer_anchors_are_used_the_right_way_round():
     """The invariant, at the two call sites, so a future insertion cannot put an
     overlay under the archive by picking the wrong constant."""
-    src = APP_HTML.read_text(encoding="utf-8")
+    src = APP_SRC
     wb = src[src.index("id: WB_LAYER"):]
     assert "ANCHOR_IMAGERY" in wb[:400] and "ANCHOR_OVERLAY" not in wb[:400]
     ee = src[src.index("id: eeLayerId(), type: 'raster'"):]
@@ -3231,7 +3252,7 @@ def test_a_remembered_width_does_not_survive_into_the_next_batch(browser, server
     drops to live Earth Engine -- what it no longer does is follow the
     interpreter into the next batch."""
     base, _ = server
-    ctx = browser.new_context()
+    ctx = browser.new_context(bypass_csp=True)
     stub_config(ctx, FIXTURE_CONFIG)
     ctx.add_init_script(
         "try { localStorage.setItem('recover-labels:seen-intro','1');"
@@ -3707,13 +3728,14 @@ def test_a_baked_cell_is_drawn_rather_than_recomputed(browser, server):
 #: panel is worse than a swatch that is slightly dark for its ground.
 #: `--glass-blur` is not a colour at all: it is the frost itself, and both
 #: themes are the same sheet of glass over the same map.
+#: `--panel-w` is a width, not a colour: the side panel is as wide in the dark.
 INHERITED_BY_DARK = {"--nature", "--cropland", "--artificial", "--brand-ramp",
-                     "--glass-blur"}
+                     "--glass-blur", "--panel-w"}
 
 
 def _theme_blocks():
-    src = APP_HTML.read_text(encoding="utf-8")
-    style = src[src.index("<style>"):src.index("</style>")]
+    # The stylesheet moved out of an inline <style> into app/app.css.
+    style = (APP_DIR / "app.css").read_text(encoding="utf-8")
     style = re.sub(r"/\*.*?\*/", "", style, flags=re.S)
 
     def tokens(head):

@@ -52,3 +52,11 @@ if (typeof maplibregl === 'undefined') {
   // come out of its cache, and this still works when the HTML itself came from
   // one. `document.write` during parse keeps the ordering the next block needs.
   document.write('<script src="config.js?v=' + Date.now() + '"><\/script>');
+
+// --- 4. plotcall.yaml -------------------------------------------------------
+// After config.js, because settings.js merges the YAML UNDER whatever config.js
+// set (see PRECEDENCE in js/settings.js). Both are written, not loaded with
+// `defer`, for the same ordering reason as above: app.js reads the result at
+// its top level. js-yaml is vendored like MapLibre -- same origin, no CDN.
+document.write('<script src="vendor/js-yaml.min.js"><\/script>');
+document.write('<script src="js/settings.js"><\/script>');

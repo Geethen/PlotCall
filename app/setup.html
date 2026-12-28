@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlotCall · set up</title>
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="setup.css">
+<script src="js/setup_flag.js"></script>
+</head>
+<body>
+<!-- The form over plotcall.yaml. Everything it knows about what is valid comes
+     from js/settings.js, the same file the app validates with. -->
+<header>
+  <img src="icon.svg" width="30" height="30" alt="">
+  <h1>Set up PlotCall</h1>
+  <nav>
+    <select id="example" aria-label="Start from an example">
+      <option value="">Start from…</option>
+    </select>
+    <label class="link">Open file<input id="open" type="file" accept=".yaml,.yml"></label>
+  </nav>
+</header>
+<main>
+  <div id="form"></div>
+  <aside aria-label="Preview">
+    <p class="aside-title">What interpreters will see</p>
+    <div id="preview"></div>
+  </aside>
+</main>
+<footer>
+  <div id="problems" role="status" aria-live="polite"></div>
+  <div class="actions">
+    <button id="download" type="button">Download</button>
+    <button id="try" type="button">Try it</button>
+    <button id="save" type="button" class="primary" hidden>Save</button>
+    <a id="label" class="button primary" href="label_app.html" hidden>Start labelling</a>
+  </div>
+</footer>
+<script src="vendor/js-yaml.min.js"></script>
+<script src="config.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/setup.js"></script>
+</body>
+</html>

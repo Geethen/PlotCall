@@ -1,5 +1,5 @@
 /**
- * RECOVER labelling - Google Sheet backend
+ * PlotCall - Google Sheet backend
  * ========================================
  * Deploy: Extensions > Apps Script in the target Sheet, paste this file, then
  * Deploy > New deployment > Web app, "Execute as: Me", "Who has access:
@@ -26,9 +26,6 @@
  *   curl '<exec-url>?action=ping'
  *     -> {"token_required":true,"ee_service_account":true,...}   both booleans
  *        are answered by the LIVE script, not by anything in this repository
- *
- *   src/check_ee_service.py --url '<exec-url>'
- *     -> the whole Earth Engine path in six steps, exit 0 only if all pass
  *
  * From inside this editor the equivalents are eeTokenSelfTest() and
  * eeMapsSelfTest() at the foot of the Earth Engine section -- run BOTH, they
@@ -104,6 +101,32 @@ var COLS = ['campaign', 'batch_id', 'point_id', 'lon', 'lat',
 //: 1-based sheet columns for the four key fields and the handful `doGet` reads.
 //: Computed once rather than per row: COLS.indexOf inside a loop over 20k rows
 //: is the sort of thing that turns a 300 ms GET into a 6 s one.
+// COLUMNS BEYOND `COLS` come from the campaign: a date labelled "2020" is a
+// column `class_2020`, added on the right the first time a row carries it. The
+// sheet's own header is the record of which exist, so the fixed block above
+// keeps its positions whatever a campaign calls its dates.
+var CLASS_COL = /^class_[A-Za-z0-9_]{1,40}$/;
+
+/** Every column in the sheet, in order: COLS, then the ones added since.
+ *  `rows` (a POST) may add more; call that form only under the write lock. */
+function columns_(sh, rows) {
+  var width = Math.max(sh.getLastColumn(), COLS.length);
+  var cols = COLS.slice();
+  if (width > COLS.length)
+    cols = cols.concat(sh.getRange(1, COLS.length + 1, 1, width - COLS.length)
+                         .getValues()[0].map(String));
+  var before = cols.length;
+  (rows || []).forEach(function (r) {
+    Object.keys(r).forEach(function (k) {
+      if (CLASS_COL.test(k) && cols.indexOf(k) < 0) cols.push(k);
+    });
+  });
+  if (cols.length > before)
+    sh.getRange(1, before + 1, 1, cols.length - before)
+      .setValues([cols.slice(before)]);
+  return cols;
+}
+
 var COL = {};
 for (var _c = 0; _c < COLS.length; _c++) COL[COLS[_c]] = _c;
 
@@ -224,6 +247,7 @@ function doPost(e) {
     if (!rows.length) return json_({ ok: true, accepted: [] });
 
     var sh = sheet_(SHEET_NAME, COLS);
+    var cols = columns_(sh, rows);
     var index = loadIndex_(sh);
     var nextRow = sh.getLastRow() + 1;
 
@@ -235,14 +259,14 @@ function doPost(e) {
       r.received_at = now;
       if (Object.prototype.toString.call(r.flags) === '[object Array]')
         r.flags = r.flags.join('|');
-      var vals = COLS.map(function (c) {
+      var vals = cols.map(function (c) {
         var v = r[c];
         return (v === undefined || v === null) ? '' : v;
       });
       var key = keyOf_(r);
       var at = index[key];
       if (at) {
-        sh.getRange(at, 1, 1, COLS.length).setValues([vals]);
+        sh.getRange(at, 1, 1, cols.length).setValues([vals]);
       } else {
         // Claim the row now so two rows in one POST that share a key -- a
         // re-save queued behind its own first save -- land on one row.
@@ -252,7 +276,7 @@ function doPost(e) {
       accepted.push(r.point_id);
     }
     if (appended.length)
-      sh.getRange(nextRow, 1, appended.length, COLS.length).setValues(appended);
+      sh.getRange(nextRow, 1, appended.length, cols.length).setValues(appended);
     saveIndex_(index, nextRow + appended.length - 1);
     // The read caches answer from a snapshot of the sheet that this write just
     // invalidated. Cheaper and more honest than trying to patch them.
@@ -697,6 +721,9 @@ function doGet(e) {
   if (action === 'ping')
     return json_({ ok: true, service: 'recover-labelling',
                    key: ['campaign', 'batch_id', 'point_id', 'expert_id'],
+                   // The app refuses to send class columns other than 2018
+                   // and 2024 to a script that does not say this.
+                   dynamic_columns: true,
                    token_required: !!SUBMIT_TOKEN,
                    ee_service_account: !!PropertiesService.getScriptProperties()
                      .getProperty(EE_KEY_PROP) });
@@ -729,7 +756,8 @@ function doGet(e) {
       .setMimeType(ContentService.MimeType.JSON);
   }
 
-  var data = sh.getRange(2, 1, n, COLS.length).getValues();
+  var cols = columns_(sh);
+  var data = sh.getRange(2, 1, n, cols.length).getValues();
 
   if (action === 'mine') {
     // On expert_id, never on the display name: "Ann", "ann" and "Ann " are one
@@ -741,17 +769,17 @@ function doGet(e) {
       if (batch && data[q][COL.batch_id] !== batch) continue;
       if (String(data[q][COL.expert_id]) !== who) continue;
       var rec = {};
-      for (var c = 0; c < COLS.length; c++) rec[COLS[c]] = data[q][c];
+      for (var c = 0; c < cols.length; c++) rec[cols[c]] = data[q][c];
       mine.push(rec);
     }
     return json_({ ok: true, rows: mine });
   }
 
   if (action === 'export') {
-    var csv = [COLS.join(',')];
+    var csv = [cols.join(',')];
     for (var m = 0; m < n; m++) {
       var cells = [];
-      for (var k2 = 0; k2 < COLS.length; k2++) {
+      for (var k2 = 0; k2 < cols.length; k2++) {
         var v = data[m][k2];
         v = (v === null || v === undefined) ? '' : String(v);
         cells.push(/[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);

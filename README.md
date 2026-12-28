@@ -6,6 +6,8 @@
 
 <p align="center"><strong>One point. One pixel. One call.</strong></p>
 
+<p align="center"><a href="https://geethen.github.io/PlotCall/demo/"><strong>Try the demo</strong></a> in your browser. No account or installation.</p>
+
 <p align="center">
   <a href="https://github.com/Geethen/PlotCall/actions/workflows/tests.yml"><img src="https://github.com/Geethen/PlotCall/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue.svg" alt="MIT licence"></a>
@@ -25,6 +27,7 @@ The repository contains the static application, batch builders, optional evidenc
 [What it looks like](#what-it-looks-like) ·
 [How it fits together](#how-it-fits-together) ·
 [Try it locally](#try-it-locally) ·
+[Setup guides](#setup-guides) ·
 [Build batches](#build-batches) ·
 [Baked evidence](#optional-baked-evidence) ·
 [Configure a deployment](#configure-a-deployment) ·
@@ -79,28 +82,47 @@ Three stages, and only the first needs Python or an Earth Engine account. Batche
 
 ## Try it locally
 
-PlotCall requires Python 3.11 or newer for the batch tools.
+Install [`uv`](https://docs.astral.sh/uv/), then:
 
 ```bash
 git clone https://github.com/Geethen/PlotCall.git
 cd PlotCall
-python -m pip install -e .
-python src/build_label_batches.py --placeholder
-python -m http.server 8000 --directory app
+uv run plotcall.py
 ```
 
-Open <http://localhost:8000/label_app.html>, choose an interpreter and open the demo batch.
+Your browser opens the **Setup** page. Choose your classes, dates and evidence, press **Try it** to see them on example points, then add a CSV of your own points and start labelling. Labels are saved on your computer in `data/labels/<campaign>.csv`. The demo batch is there to try first; its points are examples, not a sample.
 
-The bundled demo is intentionally unconfigured:
+High-resolution imagery works straight away. For Sentinel-2 evidence and Earth Engine layers, sign in once and start with the extra package:
 
-- labels stay in the browser until exported;
-- no Google Sheet receives data;
-- live Earth Engine layers require authentication unless evidence has been baked;
-- the demo points are examples, not a scientific sample.
+```bash
+uv run --extra bake earthengine authenticate
+uv run --extra bake earthengine set_project YOUR-PROJECT
+uv run --extra bake plotcall.py
+```
 
-Do not evaluate a protocol or model from the demo labels.
+To collect labels from several people, [attach a Google Sheet](docs/guides/google-sheet-backend.md) and [publish the app](docs/guides/publish-github-pages.md).
 
-To go further: [cut batches from your own points](#build-batches), [bake the evidence](#optional-baked-evidence) so the app works without an Earth Engine sign-in, and [attach a backend](#configure-a-deployment).
+<p align="right"><a href="#contents">↑ back to contents</a></p>
+
+## Setup guides
+
+These guides walk through the steps that need a Google or GitHub account, written for someone at home in R and the Earth Engine Code Editor rather than in Cloud Console. Each guide includes a **What to avoid** section.
+
+| Guide | You need it when |
+| --- | --- |
+| [Run PlotCall on your own computer](docs/guides/run-locally.md) | You want to try the app, build batches or bake evidence |
+| [Configuring PlotCall](docs/configuration.md) | You want your own classes, dates, evidence or map layers |
+| [Prepare your points from R or Earth Engine](docs/guides/prepare-points.md) | You have sample points and need batches. Covers coordinate traps and private columns |
+| [Set up the Google Sheet backend](docs/guides/google-sheet-backend.md) | Several people label at once. Covers keeping the Sheet to a few people and a stable `/exec` URL |
+| [Earth Engine without labeller sign-in](docs/guides/gee-service-account.md) | Labellers should see Earth Engine layers with no Google popup. Covers the service account, roles and key handling |
+| [Earth Engine access for baking evidence](docs/guides/earth-engine-for-baking.md) | You want the filmstrip and charts prepared ahead of time |
+| [Publish the app for your labellers](docs/guides/publish-github-pages.md) | Labellers need a web link. Covers what a public site exposes |
+| [What is secret and what is not](docs/guides/secrets-and-public-values.md) | You are about to commit configuration, or a key may have leaked |
+
+**The two rules that matter most:**
+
+- The Earth Engine service-account key never goes into the repository or the page.
+- A published site serves every batch file, including its coordinates, to anyone with the address.
 
 <p align="right"><a href="#contents">↑ back to contents</a></p>
 
@@ -121,7 +143,7 @@ PlotCall supports this workflow; it does not choose the sampling design or adjud
 
 ## Build batches
 
-The candidate file must contain longitude and latitude columns. Common optional fields include `id`, `channel`, `rank`, `score`, `cell_km`, `primary_expert` and `required_readers`.
+The candidate file must contain longitude and latitude columns. [Prepare your points](docs/guides/prepare-points.md) shows how to write it from R or Earth Engine, and which mistakes the builder does not catch. Common optional fields include `id`, `channel`, `rank`, `score`, `cell_km`, `primary_expert` and `required_readers`.
 
 ```bash
 python src/build_label_batches.py \
@@ -169,35 +191,31 @@ python src/build_batch_chips.py --batch app/batches/b001.json
 python src/build_batch_dense.py --batch app/batches/b001.json
 ```
 
+See [Earth Engine access for baking](docs/guides/earth-engine-for-baking.md) for setting up the Cloud project and default project the bakers rely on.
+
 The builders update the batch and create sidecar files where required. Commit both together. Their recipes, dataset identifiers, date ranges and versions are part of the scientific provenance and should be recorded for each deployment.
 
 <p align="right"><a href="#contents">↑ back to contents</a></p>
 
 ## Configure a deployment
 
-Edit `app/config.js`. All fields are optional; with `sheetUrl` empty, PlotCall operates locally and requires manual export.
+Everything about a campaign is in `app/plotcall.yaml`. Change it with the Setup page or a text editor.
 
-The main settings are:
-
-| Field | Purpose |
+| Block | What it sets |
 | --- | --- |
-| `sheetUrl` | Google Apps Script `/exec` endpoint for submission and retrieval |
-| `submitToken` | Browser-visible anti-spam value; it is not authentication |
-| `experts` | Stable reader IDs and display names |
-| `campaign` | Namespace included in label keys and exports |
-| `manifest` | Batch-manifest path |
-| `eeAuthMode` | `auto`, `service`, `oauth` or `off` |
-| `eeTokenUrl` | Optional separate Earth Engine token broker |
-| `eeProject` / `eeClientId` | Settings for the OAuth fallback |
-| `cribsheetUrl` | Full protocol or legend definitions |
+| `labelling` | One date (what is here?) or two (what changed?) |
+| `classes`, `rules`, `flags` | The legend and the written protocol |
+| `evidence` | Dated high-resolution archive, Sentinel-2 chips, spectral signature, annual or dense time series, reference maps |
+| `layers` | Your own Earth Engine assets, map tiles, WMS or cloud-optimised GeoTIFFs |
+| `experts`, `backend`, `earth_engine` | Who labels, where labels go, how Earth Engine connects |
 
-The GitHub Pages workflow uses the committed `app/config.js` by default. If the repository secret `LABEL_APP_CONFIG_JS` is set, its complete contents replace that file during deployment.
+[Configuring PlotCall](docs/configuration.md) explains every setting, and [`examples/`](examples) has campaigns to copy. If the repository secret `LABEL_APP_CONFIG_JS` is set, it replaces `app/config.js` during deployment, and its values win over the YAML.
 
-`sheetUrl`, `submitToken`, project IDs and OAuth client IDs are visible to every browser and must not be treated as secrets. Never put an Earth Engine service-account private key in browser code or repository configuration.
+`sheet_url`, `submit_token`, project IDs and OAuth client IDs are visible to every browser and must not be treated as secrets. Never put an Earth Engine service-account private key in browser code or repository configuration. [What is secret and what is not](docs/guides/secrets-and-public-values.md) lists every value and what to do if a key leaks.
 
 ### Publish the app
 
-`app/` is the whole website: upload it to any static web root. The included workflow publishes it to GitHub Pages on every push to `main`, which requires **Settings ▸ Pages ▸ Source: GitHub Actions** to be set on the repository — without it the deploy job fails with `Get Pages site failed`.
+`app/` is the whole website: upload it to any static web root. The included workflow publishes it to GitHub Pages on every push to `main`, which requires **Settings ▸ Pages ▸ Source: GitHub Actions** to be set on the repository — without it the deploy job fails with `Get Pages site failed`. See [Publish the app](docs/guides/publish-github-pages.md), including what a public site exposes.
 
 ### The Sheets backend
 
@@ -207,8 +225,10 @@ The supplied backend is an Apps Script bound to a Google Sheet. Its only powers 
 2. Open **Extensions → Apps Script**.
 3. Copy `app/apps_script/Code.gs`.
 4. Set the script properties described at the top of that file.
-5. Deploy it as a web application and place its `/exec` URL in `app/config.js`.
+5. Deploy it as a web application and place its `/exec` URL in `app/plotcall.yaml` as `backend.sheet_url`.
 6. Verify `<sheetUrl>?action=ping` before a labelling session.
+
+The step-by-step version, with the Workspace-account limits, the "unverified app" screen and who should get access to the Sheet, is [Set up the Google Sheet backend](docs/guides/google-sheet-backend.md). For Earth Engine layers without a labeller sign-in, follow [the service-account guide](docs/guides/gee-service-account.md).
 
 <p align="right"><a href="#contents">↑ back to contents</a></p>
 
@@ -243,7 +263,7 @@ The included example uses three broad classes:
 
 The reader assigns the majority class within the yellow 10 m cell for both endpoint years. The app derives the transition from those two calls.
 
-This legend is implemented in `app/label_app.html`, not `app/config.js`. If you change it, update the class keys, keyboard shortcuts, hints, full cribsheet, calibration data, downstream schemas and tests together. The endpoint years are also part of the current implementation and must be changed consistently in the app and evidence builders.
+This legend is what the shipped `app/plotcall.yaml` contains, and you can replace it. If you do, rebuild calibration batches with your own class ids, and re-bake any evidence.
 
 <p align="right"><a href="#contents">↑ back to contents</a></p>
 
@@ -281,9 +301,15 @@ python -m playwright install chromium
 ```text
 app/
   label_app.html          static interpretation application
-  config.js               deployment configuration
+  setup.html              the Setup page
+  demo/                   the public demo: two campaigns and their points
+  plotcall.yaml           the campaign: classes, dates, evidence, layers
+  config.js               deployment override, normally empty
+  js/settings.js          defines and checks what plotcall.yaml may contain
   batches/                manifest, batches and optional evidence sidecars
   apps_script/Code.gs     optional Google Sheets and token backend
+plotcall.py               run everything on your own computer
+examples/                 campaigns to copy
 src/
   build_label_batches.py  candidate table to finite batches
   build_batch_evidence.py summary evidence builder
@@ -293,6 +319,8 @@ src/
   label_rounds.py         label collection and round summaries
 tests/                    unit and browser tests
 docs/                     architecture diagram, icon and screenshots
+docs/configuration.md      every setting
+docs/guides/              step-by-step setup guides
 ```
 
 <p align="right"><a href="#contents">↑ back to contents</a></p>

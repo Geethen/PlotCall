@@ -1,7 +1,7 @@
 """The labelling cell, and the two places it is written down.
 
 `src/label_cell.py` bakes the cell into the batch and reduces over it; `s2Cell`
-in `label_app.html` draws it, and computes it outright for a file dropped on the
+in `app/js/cell.js` draws it, and computes it outright for a file dropped on the
 window. A Python double cannot police a contract the JavaScript disagrees with,
 so this runs the app's own functions in node against
 pyproj — not against a re-implementation.
@@ -27,8 +27,20 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[1]
-APP = ROOT / "app" / "label_app.html"
+APP_DIR = ROOT / "app"
 sys.path.insert(0, str(ROOT / "src"))
+
+
+def _app_src() -> str:
+    """The app's JavaScript as the browser loads it: label_app.html (its inline
+    boot script and markup) then js/*.js in the order the page's <script src>
+    tags list them. Joined with a newline so no file runs into the next."""
+    html = (APP_DIR / "label_app.html").read_text(encoding="utf-8")
+    srcs = re.findall(r'<script src="(js/[^"]+)"', html)
+    return "\n".join([html] + [(APP_DIR / s).read_text(encoding="utf-8") for s in srcs])
+
+
+APP_SRC = _app_src()
 
 import label_cell as LC                                        # noqa: E402
 
@@ -42,14 +54,14 @@ def _js_span(start: str, end: str) -> str:
     The ellipsoid constants are three plain `const` lines; there is no brace to
     stop at and they are what the transforms are.
     """
-    text = APP.read_text(encoding="utf-8")
+    text = APP_SRC
     i = text.index(start)
     j = text.index(end, i) + len(end)
     return text[i:j]
 
 
 def _js_block(start: str) -> str:
-    text = APP.read_text(encoding="utf-8")
+    text = APP_SRC
     i = text.index(start)
     m = re.compile(r"^\};?$", re.M).search(text, i)
     assert m, f"no closing brace for {start!r}"

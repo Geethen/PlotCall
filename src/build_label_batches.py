@@ -85,15 +85,51 @@ CHANNELS = {
 # ---------------------------------------------------------------------------
 # loading
 # ---------------------------------------------------------------------------
+#: Accepted names for the identifier column. Read as TEXT: `0012` read as a
+#: number comes back as 12 and no longer joins to the table it came from.
+ID_COLUMNS = ("id", "point_id", "plot_id", "cell_id", "patch_id", "PLOTID")
+
+
+def read_table(path: Path, sep: str = ",") -> pd.DataFrame:
+    """A CSV, including the `;`-separated, comma-decimal kind Excel writes in
+    much of Europe."""
+    options = {"dtype": {c: str for c in ID_COLUMNS}, "encoding": "utf-8-sig"}
+    header = path.open(encoding="utf-8-sig").readline()
+    if sep == "," and header.count(";") > header.count(","):
+        return pd.read_csv(path, sep=";", decimal=",", **options)
+    return pd.read_csv(path, sep=sep, **options)
+
+
+def check_points(frame: pd.DataFrame) -> None:
+    """Refuse the mistakes that would otherwise only show up on the map, or
+    not at all: projected coordinates, and ids that name two places."""
+    bad = frame.loc[~(frame["lon"].between(-180, 180) & frame["lat"].between(-90, 90))]
+    if len(bad):
+        row = bad.iloc[0]
+        raise ValueError(
+            f"{len(bad)} of {len(frame)} points are not longitude/latitude in "
+            f"degrees (first: lon={row['lon']}, lat={row['lat']}). If these are "
+            "metres, transform to WGS84 first: st_transform(x, 4326) in R. If "
+            "latitude and longitude are swapped, swap the column names.")
+    if "id" in frame.columns:
+        twice = frame["id"].astype(str)
+        twice = twice.loc[twice.duplicated()].unique()
+        if len(twice):
+            raise ValueError(
+                f"{len(twice)} ids are used more than once (e.g. {twice[0]}). "
+                "Labels are stored by id, so those points would overwrite each "
+                "other. Give every point its own id.")
+
+
 def load_candidates(path: Path) -> pd.DataFrame:
     """Read a candidate table from parquet, csv or GeoJSON."""
     suffix = path.suffix.lower()
     if suffix == ".parquet":
         frame = pd.read_parquet(path)
     elif suffix in (".csv", ".tsv"):
-        frame = pd.read_csv(path, sep="\t" if suffix == ".tsv" else ",")
+        frame = read_table(path, "\t" if suffix == ".tsv" else ",")
     elif suffix in (".json", ".geojson"):
-        obj = json.loads(path.read_text())
+        obj = json.loads(path.read_text(encoding="utf-8-sig"))
         if isinstance(obj, dict) and obj.get("type") == "FeatureCollection":
             rows = []
             for feature in obj["features"]:
@@ -149,7 +185,7 @@ def placeholder_frame() -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 def exclude_labelled(frame: pd.DataFrame, path: Path) -> pd.DataFrame:
     """Drop candidates whose id already appears in an earlier round's labels."""
-    prior = pd.read_csv(path) if path.suffix.lower() == ".csv" \
+    prior = read_table(path) if path.suffix.lower() == ".csv" \
         else pd.read_parquet(path)
     key = next((c for c in ("point_id", "id", "plot_id") if c in prior.columns), None)
     if key is None:
@@ -302,9 +338,10 @@ def write_batches(frame: pd.DataFrame, *, campaign: str, channel: str | None,
             "points": points,
         }
         if evidence:
-            from build_batch_evidence import add_evidence, size_note
+            from build_batch_evidence import (add_evidence, configured_years,
+                                              size_note)
             print(f"  {batch_id}: baking evidence")
-            add_evidence(payload)
+            add_evidence(payload, label_years=configured_years(campaign))
             print(size_note(payload))
         path = outdir / f"{batch_id}.json"
         path.write_text(json.dumps(payload, indent=1))
@@ -313,6 +350,8 @@ def write_batches(frame: pd.DataFrame, *, campaign: str, channel: str | None,
                          "n": len(points), "channel": channel,
                          "calibration": calibration, "stage": stage,
                          "created": now,
+                         # The app lists only its own campaign's batches.
+                         "campaign": campaign,
                          # Per expert, so the app can answer "resume my assigned
                          # batch" without downloading every batch in the
                          # campaign. `assigned_to` stays for a human reading the
@@ -362,7 +401,7 @@ def main() -> None:
                         help="take only the top N candidates before cutting")
     parser.add_argument("--prefix", default="b", help="batch id prefix")
     parser.add_argument("--campaign", default="plotcall",
-                        help="must match `campaign` in app/config.js -- it is "
+                        help="must match `campaign` in app/plotcall.yaml -- it is "
                              "the first field of the annotation key")
     parser.add_argument("--exclude-labelled", type=Path,
                         help="labels from an earlier round; their ids are dropped")
@@ -388,7 +427,7 @@ def main() -> None:
                              "order -- a single mixed set neither teaches "
                              "reliably nor measures anything.")
     parser.add_argument("--experts",
-                        help="comma-separated expert ids from config.js, e.g. "
+                        help="comma-separated expert ids from plotcall.yaml, e.g. "
                              "e1,e2. Points are assigned round-robin and the "
                              "overlap sample is drawn here, so the queues in "
                              "the app are a property of the batch file and are "
@@ -414,7 +453,11 @@ def main() -> None:
             "are not an acquisition and the calls are not worth keeping."
         )
     elif args.candidates:
-        frame = load_candidates(args.candidates)
+        try:
+            frame = load_candidates(args.candidates)
+            check_points(frame)
+        except ValueError as err:
+            raise SystemExit(f"{args.candidates}: {err}") from err
         channel = args.channel
         instructions = args.instructions
     else:
@@ -466,16 +509,12 @@ def main() -> None:
     write_manifest(entries, args.outdir, merge=not args.replace_manifest)
 
     if not args.evidence:
-        # Say it out loud. A batch built without this looks completely normal in
-        # the app -- the evidence panel and the chip filmstrip simply hide
-        # themselves, with nothing anywhere to say the data was never baked.
-        # That is a confusing half-hour for whoever opens it.
-        print("\n  ! built WITHOUT evidence. The app's point-value table, annual"
-              "\n    timeline, spectral profile and chip filmstrip will not"
-              "\n    appear -- they render from data baked in here, not fetched"
-              "\n    at label time. Re-run with --evidence (needs Earth Engine;"
-              "\n    budget ~35 min per 100 points), or add it afterwards with"
-              "\n    src/build_batch_evidence.py --batch <file>.")
+        print("\n  note: built without baked evidence. The spectral profile, time"
+              "\n    series and filmstrip are read live once Earth Engine is"
+              "\n    connected, which is slower, and the table of reference-map"
+              "\n    values stays empty. For a large round, re-run with --evidence"
+              "\n    (needs Earth Engine; budget ~35 min per 100 points), or add"
+              "\n    it afterwards with src/build_batch_evidence.py --batch <file>.")
 
 
 if __name__ == "__main__":

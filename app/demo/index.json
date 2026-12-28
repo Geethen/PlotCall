@@ -1,0 +1,15 @@
+{
+ "batches": [
+  {
+   "batch_id": "demo-001",
+   "file": "demo-001.json",
+   "n": 10,
+   "channel": null,
+   "calibration": false,
+   "stage": null,
+   "created": "2026-12-28T14:12:38+00:00",
+   "assigned": {},
+   "assigned_to": ""
+  }
+ ]
+}

@@ -1,0 +1,112 @@
+# plotcall.yaml: everything about this campaign, in one file.
+#
+# Prefer forms to files? Run `uv run plotcall.py` and open the Setup page.
+# Every setting is explained in docs/configuration.md; ready-made campaigns to
+# copy from are in examples/.
+#
+# If something here is wrong, the app says what and refuses to start, so a typo
+# cannot quietly change what gets labelled.
+
+project:
+  # Stored on every label. Give each campaign its own name, and do not change it
+  # once labelling has started.
+  campaign: plotcall
+  title: PlotCall · land-cover interpretation
+  heading: PlotCall
+  cribsheet_url: https://docs.google.com/document/d/1tofoeCzcGfMgpGNCG296d0eoi5a6TuqzoXpDJkNVOA8/edit
+
+# One date: "what is here?".  Two dates: "what was here, what is here now?".
+labelling:
+  dates: [2018, 2024]
+  ask_change_year: true
+
+# `id` is what is written in the data: never change it once labelling has started.
+# `name`, `hint` and `colour` can change at any time.
+classes:
+  - id: Nature
+    hint: >-
+      anything that is neither farmed nor built: natural forest and timber
+      plantation, shrub, grass, permanent pasture, wetland, water, bare rock,
+      sand, ice and snow
+  - id: Cropland
+    hint: >-
+      planted and cultivated — arable, orchards, vineyards, olive groves, crop
+      plantations (oil palm, rubber, coffee, tea, coconut), and grassland
+      ploughed inside a rotation
+  - id: Artificial
+    hint: >-
+      man-made cover: buildings, greenhouses, roads and railways over 3 m, yards
+      and car parks, quarries and mines, dams, solar farms, dumps
+
+# Shown under the class list. **bold**, *italic* and [links](https://…) work.
+rules:
+  - >-
+    **Cropland versus Nature is the most frequent source of disagreement.** The
+    rule is **ploughing, not grass**: grassland is Cropland only where it is
+    cleared or sown inside a rotation. Permanent pasture and rough grazing are
+    **Nature**. Long fallow and abandoned fields are the hard cases — make your
+    best interpretation, tick **unsure**, and say in the notes what you saw.
+  - >-
+    **Bare ground is Nature — unless it is being worked.** Sand and rock belonging
+    to a mine, a quarry or a development site are **Artificial**. This is the
+    single biggest mistake the current map makes, and one it makes confidently, so
+    this interpretation is worth the extra look.
+  - >-
+    A feature is Artificial for **what it is, not what covers it**: a grassed car
+    park, a farmyard, a cemetery and an unsealed road are all Artificial, and a
+    road, railway or runway counts once it is over **3 m** wide. Greenhouses, solar
+    farms and dumps are Artificial too. A park inside a city is coded by its cover,
+    so it is Nature.
+  - >-
+    Classify the **yellow 10 m label square** by majority cover — not the centre
+    coordinate or the wider landscape. The white 100 m square is a scale reference
+    only; the dashed 5 km sampling square provides context only.
+  - >-
+    Classify each date independently from its own evidence. A 2024 square that is
+    obviously built does not make the 2018 square built — the pair of
+    classifications *is* the transition.
+  - >-
+    **A felling is whichever class was growing.** Natural forest and timber
+    plantation are **Nature**; a crop plantation — oil palm, rubber, coffee, tea,
+    cocoa, coconut, fruit, olives, vines, short-rotation willow — is **Cropland**.
+    So clearing either one and leaving it is Nature → Nature or Cropland →
+    Cropland: the three-class transition cannot carry a clearance on its own, so
+    classify both dates as you see them and tick **change seen, endpoints match**.
+    Natural forest cleared *to* a crop plantation is **Nature → Cropland**, and
+    that one is the habitat loss this campaign exists to count — look at what
+    replaced the trees before you classify the second date.
+  - >-
+    These are the **LUCAS** classes as the campaign defines them.
+    [Full definitions, with the worked cases](https://docs.google.com/document/d/1tofoeCzcGfMgpGNCG296d0eoi5a6TuqzoXpDJkNVOA8/edit)
+    — worth reading before your first batch and whenever a sample is difficult to
+    classify.
+
+# High-resolution imagery and OpenStreetMap are always there. Everything below is
+# a choice: delete a line, or set it to false, and it is gone from the app.
+evidence:
+  wayback: true               # dated high-resolution archive. No account needed
+  spectral_signature: true    # Sentinel-2 reflectance by band. Needs Earth Engine
+  time_series: dense          # off | annual | dense (every clear image)
+  sentinel2_chips: true       # one small image per year
+  reference_maps: true        # true, false, or a list: [worldcover, forest]
+  years: 2017-2025
+
+# Your own maps: Earth Engine assets, tiles, WMS or cloud-optimised GeoTIFFs.
+# See docs/configuration.md#layers.
+layers: []
+
+experts:
+  - { id: e1, name: Interpreter 1 }
+  - { id: e2, name: Interpreter 2 }
+
+backend:
+  sheet_url: ""               # Google Sheet script address; empty = this computer only
+  submit_token: ""            # not a secret, see docs/guides
+
+earth_engine:
+  auth: auto                  # auto | service | oauth | off
+  project: ""
+  client_id: ""
+
+map:
+  point_zoom: 15

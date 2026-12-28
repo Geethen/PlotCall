@@ -1,0 +1,26 @@
+# One date, a longer legend, no Earth Engine account needed by anyone.
+# The simplest useful campaign: high-resolution imagery and nothing else.
+project:
+  campaign: landcover-2024
+  title: Land cover 2024
+
+labelling:
+  dates: [2024]
+
+classes:
+  - { id: forest,    name: Forest,             colour: "#1b7837", hint: "trees over 5 m covering most of the square" }
+  - { id: shrub,     name: Shrubland,          colour: "#a6761d", hint: "woody plants under 5 m" }
+  - { id: grass,     name: Grassland,          colour: "#7fbf3f", hint: "natural or grazed grass, not ploughed" }
+  - { id: crop,      name: Cropland,           colour: "#f0a30a", hint: "ploughed, sown or planted for harvest" }
+  - { id: wetland,   name: Wetland,            colour: "#0ca678", hint: "bog, marsh, mangrove" }
+  - { id: water,     name: Water,              colour: "#1c7ed6", hint: "open water for most of the year" }
+  - { id: built,     name: Built-up,           colour: "#d6336c", hint: "buildings, roads, yards" }
+  - { id: bare,      name: Bare or sparse,     colour: "#868e96", hint: "rock, sand, less than 10 % plants" }
+
+flags: [unsure, uninterpretable, mixed, interesting]
+
+evidence:
+  wayback: true
+
+experts:
+  - { id: e1, name: Interpreter 1 }

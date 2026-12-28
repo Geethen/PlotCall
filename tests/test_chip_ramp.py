@@ -8,7 +8,7 @@ still appears, it is just a different picture from the colour behind it.
 
 This does not re-implement the JavaScript in Python: a Python double cannot
 police a contract the JavaScript may not have signed. It runs
-the app's own function, extracted from `label_app.html`, in node.
+the app's own function, extracted from the app's JavaScript (`app/js/*.js`), in node.
 
 Skips cleanly where there is no node, so `pytest -q` stays green on a bare
 checkout.
@@ -26,8 +26,20 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[1]
-APP = ROOT / "app" / "label_app.html"
+APP_DIR = ROOT / "app"
 sys.path.insert(0, str(ROOT / "src"))
+
+
+def _app_src() -> str:
+    """The app's JavaScript as the browser loads it: label_app.html (its inline
+    boot script and markup) then js/*.js in the order the page's <script src>
+    tags list them. Joined with a newline so no file runs into the next."""
+    html = (APP_DIR / "label_app.html").read_text(encoding="utf-8")
+    srcs = re.findall(r'<script src="(js/[^"]+)"', html)
+    return "\n".join([html] + [(APP_DIR / s).read_text(encoding="utf-8") for s in srcs])
+
+
+APP_SRC = _app_src()
 
 import build_batch_chips as C          # noqa: E402
 import build_batch_dense as D          # noqa: E402
@@ -38,8 +50,8 @@ NODE = shutil.which("node") or shutil.which("nodejs")
 def _js_const(name: str) -> str:
     """The literal a top-level `const NAME = ...;` is assigned."""
     m = re.search(rf"^const {re.escape(name)} = (.+?);\s*$",
-                  APP.read_text(encoding="utf-8"), re.M)
-    assert m, f"{name} not found in label_app.html"
+                  APP_SRC, re.M)
+    assert m, f"{name} not found in the app's JS"
     return m.group(1)
 
 
@@ -51,7 +63,7 @@ def _js_block(start: str) -> str:
     with the semicolon, and matching only `}` ran straight past CHIP_RGB into
     the end of the next function.
     """
-    text = APP.read_text(encoding="utf-8")
+    text = APP_SRC
     i = text.index(start)
     m = re.compile(r"^\};?$", re.M).search(text, i)
     assert m, f"no closing brace for {start!r}"
@@ -86,7 +98,7 @@ def test_a_rebake_busts_the_cache():
     looks correct, so the report comes back as "it still looks the same" with
     nothing to see on this side.
     """
-    src = APP.read_text(encoding="utf-8")
+    src = APP_SRC
     assert "'?v=' + b.built" in src, "the sprite URL carries no bake stamp"
     for mod in (C, D):
         assert '"built": int(time.time())' in (

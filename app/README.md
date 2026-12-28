@@ -4,17 +4,9 @@ This guide covers configuration and routine operation of the static application 
 
 ## Local demo
 
-From the repository root:
+From the repository root, run `uv run plotcall.py`. It opens the Setup page at <http://localhost:8000/setup.html> and saves labels to `data/labels/`.
 
-```bash
-python -m pip install -e .
-python src/build_label_batches.py --placeholder
-python -m http.server 8000 --directory app
-```
-
-Open <http://localhost:8000/label_app.html>.
-
-The default configuration has no submission endpoint. Labels remain in browser storage until the reader exports them. This is suitable for trying the interface, but a study should configure and test a backend or establish a controlled export procedure.
+Any other web server also works, for example `python -m http.server 8000 --directory app`. Labels then stay in browser storage until the reader exports them, unless a backend is configured.
 
 Screenshots of the interface are in the [repository README](../README.md#what-it-looks-like).
 
@@ -24,7 +16,10 @@ Do not open `label_app.html` directly as a `file://` URL. A local HTTP server is
 
 ```text
 label_app.html       application and default interpretation protocol
-config.js            deployment-specific browser configuration
+plotcall.yaml        the campaign: classes, dates, evidence, layers
+setup.html           form that edits plotcall.yaml
+demo/                public demo, never sends labels anywhere; delete it if unwanted
+config.js            deployment override, normally empty
 batches/index.json   batch manifest
 batches/*.json       batch definitions
 batches/*_chips/     optional image-filmstrip sidecars
@@ -35,25 +30,11 @@ Everything in this directory is public when deployed. Do not place private keys,
 
 ## Configure the application
 
-Edit `config.js`:
-
-| Field | Meaning |
-| --- | --- |
-| `sheetUrl` | Apps Script `/exec` endpoint. Empty means local-only storage. |
-| `submitToken` | Anti-spam value expected by the backend. It is visible in the browser and is not authentication. |
-| `experts` | Stable reader IDs and display names. |
-| `campaign` | Namespace stored with each interpretation. It must match the batch builder. |
-| `manifest` | Batch-manifest path, normally `batches/index.json`. |
-| `title`, `heading` | Deployment name shown in the browser and page header. |
-| `cribsheetUrl` | Link to the full class protocol. |
-| `pointZoom` | Initial map zoom at a new point. |
-| `eeAuthMode` | Earth Engine mode: `auto`, `service`, `oauth` or `off`. |
-| `eeTokenUrl` | Optional token broker; otherwise `sheetUrl` is used. |
-| `eeProject`, `eeClientId` | Project and web-client settings for OAuth. |
+Edit `plotcall.yaml`, by hand or with the Setup page. [Configuring PlotCall](../docs/configuration.md) lists every setting. A value set in `config.js` wins over the YAML.
 
 Use permanent expert IDs. Display names can change, but reusing an ID for another person makes independent rows indistinguishable.
 
-The default classes and endpoint years are implemented in `label_app.html`; they are not deployment fields in `config.js`. A different protocol requires coordinated changes to the interface, class descriptions, calibration batches, evidence builders, output consumers and tests.
+After changing classes or dates, rebuild calibration batches and evidence to match.
 
 ## Google Sheets backend
 
@@ -73,8 +54,8 @@ Set it up as follows:
 4. Set `SUBMIT_TOKEN` in the deployed copy if an anti-spam value is wanted.
 5. Choose **Deploy → New deployment → Web app**.
 6. Run as the owner and choose the access policy required by the study.
-7. Copy the resulting `/exec` URL to `sheetUrl` in `config.js`.
-8. Put the same anti-spam value in `submitToken`.
+7. Copy the resulting `/exec` URL to `backend.sheet_url` in `plotcall.yaml`.
+8. Put the same anti-spam value in `backend.submit_token`.
 
 Check the live deployment:
 
@@ -87,10 +68,10 @@ The response reports whether a token is required and whether the optional Earth 
 ### Security properties
 
 - The web app is an application endpoint, not user authentication.
-- `submitToken` is delivered to every reader's browser. It can reduce accidental writes but cannot identify or authorise individual readers.
+- `submit_token` is delivered to every reader's browser. It can reduce accidental writes but cannot identify or authorise individual readers.
 - Anyone allowed to call the read action may be able to retrieve study labels, depending on deployment settings.
 - Treat the Sheet URL as operational configuration, not as a secret.
-- Never put a service-account private key in `config.js`, `label_app.html`, `Code.gs` or Git.
+- Never put a service-account private key in `plotcall.yaml`, `config.js`, `label_app.html`, `Code.gs` or Git.
 
 Assess access requirements for the data being collected. The supplied backend is appropriate only when its access model matches those requirements.
 
@@ -100,17 +81,17 @@ PlotCall can show live Earth Engine layers or use precomputed evidence.
 
 ### Service-account mode
 
-To avoid a reader sign-in, store the complete service-account JSON as the Apps Script property `EE_SERVICE_ACCOUNT_KEY`. The optional property `EE_PROJECT` overrides the key's project ID. Set `eeAuthMode: 'service'` or `'auto'` in `config.js`.
+To avoid a reader sign-in, store the complete service-account JSON as the Apps Script property `EE_SERVICE_ACCOUNT_KEY`. The optional property `EE_PROJECT` overrides the key's project ID. Set `earth_engine.auth` to `service` or `auto` in `plotcall.yaml`.
 
 The backend mints a short-lived access token; the private key remains server-side. The bearer token is still available to application users, so use a dedicated project, the smallest workable IAM role, quotas and monitoring. The comments in `Code.gs` describe the required Earth Engine permissions and self-tests.
 
 ### OAuth mode
 
-Set `eeAuthMode: 'oauth'`, `eeProject` and an OAuth Web application client ID in `eeClientId`. Register every exact deployment origin. Each reader signs in with an account that has Earth Engine access.
+Under `earth_engine` in `plotcall.yaml`, set `auth: oauth`, `project` and an OAuth Web application client ID in `client_id`. Register every exact deployment origin. Each reader signs in with an account that has Earth Engine access.
 
 ### Offline or baked mode
 
-Set `eeAuthMode: 'off'` when live layers are not part of the protocol. Baked evidence remains available if its sidecars were deployed. The core labelling and export functions do not require Earth Engine.
+Set `earth_engine.auth: off` when live layers are not part of the protocol. Baked evidence remains available if its sidecars were deployed. The core labelling and export functions do not require Earth Engine.
 
 ## Build and assign batches
 
@@ -197,7 +178,7 @@ The workflow in `.github/workflows/pages.yml` publishes `app/` after changes on 
 
 There are two configuration paths:
 
-- commit `app/config.js`; or
+- commit `app/plotcall.yaml`; or
 - set the repository secret `LABEL_APP_CONFIG_JS` to the complete JavaScript file.
 
 When the secret is present, it replaces the committed file for that deployment. When absent, the committed file is used. A blank `sheetUrl` produces a workflow warning and a local-only application; it does not fail the build.
@@ -245,8 +226,8 @@ Add `--exclude-out interpreted_ids.txt` to produce an exclusion list for the nex
 
 ## Troubleshooting
 
-- **The app says it is unconfigured:** check that `config.js` loads, contains
-  valid JavaScript and assigns `window.LABEL_APP_CONFIG`.
+- **The app says it is unconfigured:** check that `plotcall.yaml` is in this
+  folder and names a campaign. If the file has a mistake, the app says which.
 
 - **Labels do not reach the Sheet:** call `?action=ping`, compare `sheetUrl` and
   `submitToken` with the deployed Apps Script copy, inspect the outbox indicator,
@@ -261,7 +242,7 @@ Add `--exclude-out interpreted_ids.txt` to produce an exclusion list for the nex
   the app and builder.
 
 - **The wrong reader queue appears:** confirm the URL's `expert` value matches a
-  stable ID in `config.js` and that the batch's `required_readers` values use
+  stable ID in `plotcall.yaml` and that the batch's `required_readers` values use
   the same IDs.
 
 ## Pre-session record
@@ -269,7 +250,7 @@ Add `--exclude-out interpreted_ids.txt` to produce an exclusion list for the nex
 Archive at least:
 
 - Git commit or release identifier;
-- deployed `config.js`, excluding any separately managed credentials;
+- deployed `plotcall.yaml` and `config.js`, excluding any separately managed credentials;
 - class protocol and calibration references;
 - batch manifest and batch files;
 - evidence schemas and sidecars;

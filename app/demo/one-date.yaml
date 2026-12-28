@@ -1,0 +1,24 @@
+# The public demo: one date, no account needed. Opened by label_app.html?demo=one-date
+project:
+  campaign: demo-one-date
+  title: Land cover today
+  heading: PlotCall
+labelling:
+  dates: [2024]
+classes:
+  - { id: forest, name: Forest,    colour: "#1b7837", hint: "trees over 5 m covering most of the square" }
+  - { id: crop,   name: Cropland,  colour: "#f0a30a", hint: "ploughed, sown or planted for harvest" }
+  - { id: grass,  name: Grassland, colour: "#7fbf3f", hint: "grass or shrub, not ploughed" }
+  - { id: water,  name: Water,     colour: "#1c7ed6", hint: "open water for most of the year" }
+  - { id: built,  name: Built-up,  colour: "#d6336c", hint: "buildings, roads, yards" }
+  - { id: bare,   name: Bare,      colour: "#868e96", hint: "rock, sand, soil with hardly any plants" }
+evidence:
+  wayback: true
+layers:
+  - name: Topographic map
+    type: xyz
+    url: https://a.tile.opentopomap.org/{z}/{x}/{y}.png
+    attribution: OpenTopoMap (CC-BY-SA)
+    max_zoom: 17
+experts:
+  - { id: guest, name: Guest }

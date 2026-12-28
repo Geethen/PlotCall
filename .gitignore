@@ -208,6 +208,8 @@ tempCodeRunnerFile.py
 
 # Generated local data
 data/
+# The setup page's copy of the previous settings.
+*.yaml.bak
 outputs/
 
 # Editor-local settings
@@ -224,3 +226,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Credentials. The Earth Engine service-account key belongs in the Apps
+# Script's Script Properties, never in this folder (docs/guides/secrets-and-public-values.md).
+*service-account*.json
+*-key.json
+credentials.json
+.Renviron

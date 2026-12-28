@@ -52,11 +52,12 @@ def fetch_sheet(url: str) -> pd.DataFrame:
             "the sheet returned something that is not the export CSV -- check "
             "the deployment is a Web app with access 'Anyone'. First 200 chars:\n"
             + text[:200])
-    return pd.read_csv(io.StringIO(text))
+    return pd.read_csv(io.StringIO(text), dtype=str)
 
 
 def read_files(paths: list[Path]) -> pd.DataFrame:
-    frames = [pd.read_csv(p) for p in paths]
+    # As text: a class id of 1, or a point id of 0012, must come back as written.
+    frames = [pd.read_csv(p, dtype=str) for p in paths]
     if not frames:
         raise SystemExit("no input files matched")
     return pd.concat(frames, ignore_index=True)
@@ -83,6 +84,34 @@ def who_column(frame: pd.DataFrame) -> str:
               "round; read the agreement number with care.")
         frame.loc[blank, "expert_id"] = frame.loc[blank, "labeller"]
     return "expert_id"
+
+
+def fill_calls(frame: pd.DataFrame) -> pd.DataFrame:
+    """Give every row a `transition`, whichever dates its campaign labelled.
+
+    A one-date campaign writes a class and no transition: there, the class IS the
+    call, and it is what agreement and calibration compare. `is_change` stays
+    empty, since a single date says nothing about change.
+    """
+    frame = frame.copy()
+    for column in ("transition", "is_change"):
+        if column not in frame.columns:
+            frame[column] = pd.NA
+    calls = frame["transition"].astype("string").fillna("").str.strip()
+    classes = [c for c in frame.columns if c.startswith("class_")]
+    if classes:
+        said = frame[classes].astype("string").fillna("")
+        # Which campaigns label one date: a Sheet carries every campaign's
+        # columns, so count the ones this campaign ever filled. A campaign with
+        # any transition has two dates, and a half-filled row there is no call.
+        names = (frame["campaign"].fillna("") if "campaign" in frame.columns
+                 else pd.Series("", index=frame.index)).astype(str)
+        for _, rows in said.groupby(names):
+            used = [c for c in classes if rows[c].ne("").any()]
+            if len(used) == 1 and calls.loc[rows.index].eq("").all():
+                calls.loc[rows.index] = rows[used[0]]
+    frame["transition"] = calls
+    return frame
 
 
 def dedupe(frame: pd.DataFrame) -> pd.DataFrame:
@@ -317,7 +346,39 @@ def agreement(frame: pd.DataFrame) -> tuple[int, float, pd.DataFrame]:
     return len(doubled), agreed / len(doubled), pd.DataFrame(rows)
 
 
+def change_report(frame: pd.DataFrame, report_classes: tuple[str, ...],
+                  binding: str | None) -> None:
+    """The part of the report that only two-date campaigns have."""
+    print("\nobserved change transitions per point, by channel:")
+    rate = yield_by_channel(frame, report_classes)
+    if report_classes:
+        display = rate[["points_attempted"] + list(report_classes)]
+        print(display.round(4).to_string())
+    else:
+        print("  no change transitions returned")
+
+    if binding is None:
+        print("\nrelative yield: pass --binding 'Class A -> Class B' to compare "
+              f"one pre-specified transition with the '{BASELINE_CHANNEL}' "
+              "control")
+    else:
+        boost = enrichment(rate, binding)
+        print(f"\nrelative yield for {binding}:")
+        if boost is None:
+            print(f"  unavailable -- the '{BASELINE_CHANNEL}' control has no "
+                  "non-zero yield for this transition")
+        else:
+            for channel, value in boost.items():
+                if channel != BASELINE_CHANNEL:
+                    print(f"  {channel:<14} {value:>6.2f}x the "
+                          f"'{BASELINE_CHANNEL}' control")
+
+    change_year_report(frame)
+
+
 def report(all_rows: pd.DataFrame, binding: str | None = None) -> None:
+    all_rows = fill_calls(all_rows)
+    has_change = pd.to_numeric(all_rows["is_change"], errors="coerce").notna().any()
     frame, calibration = split_calibration(all_rows)
     if not calibration.empty:
         calibration_report(calibration)
@@ -329,7 +390,7 @@ def report(all_rows: pd.DataFrame, binding: str | None = None) -> None:
     report_classes = changes + ((binding,) if binding and binding not in changes
                                 else ())
     print(f"\n{len(frame)} rows, {frame['point_id'].nunique()} distinct points, "
-          f"{good['point_id'].nunique()} with a usable transition")
+          f"{good['point_id'].nunique()} with a usable call")
 
     flags = frame.get("flags", pd.Series(dtype=str)).fillna("").astype(str)
     n = max(len(frame), 1)
@@ -368,39 +429,16 @@ def report(all_rows: pd.DataFrame, binding: str | None = None) -> None:
         n=("point_id", "nunique"),
         change=("is_change", lambda s: pd.to_numeric(s, errors="coerce").sum()))
     for batch, row in per_batch.iterrows():
-        print(f"  {batch:<12} {int(row['n']):>5} points, "
-              f"{int(row['change']):>4} change")
+        print(f"  {batch:<12} {int(row['n']):>5} points"
+              + (f", {int(row['change']):>4} change" if has_change else ""))
 
-    print("\ntransitions:")
+    print("\ntransitions:" if has_change else "\nclasses:")
     for cls, count in good["transition"].value_counts().items():
         mark = "  <- change" if cls in changes else ""
         print(f"  {cls:<26} {count:>5}{mark}")
 
-    print("\nobserved change transitions per point, by channel:")
-    rate = yield_by_channel(frame, report_classes)
-    if report_classes:
-        display = rate[["points_attempted"] + list(report_classes)]
-        print(display.round(4).to_string())
-    else:
-        print("  no change transitions returned")
-
-    if binding is None:
-        print("\nrelative yield: pass --binding 'Class A -> Class B' to compare "
-              f"one pre-specified transition with the '{BASELINE_CHANNEL}' "
-              "control")
-    else:
-        boost = enrichment(rate, binding)
-        print(f"\nrelative yield for {binding}:")
-        if boost is None:
-            print(f"  unavailable -- the '{BASELINE_CHANNEL}' control has no "
-                  "non-zero yield for this transition")
-        else:
-            for channel, value in boost.items():
-                if channel != BASELINE_CHANNEL:
-                    print(f"  {channel:<14} {value:>6.2f}x the "
-                          f"'{BASELINE_CHANNEL}' control")
-
-    change_year_report(frame)
+    if has_change:
+        change_report(frame, report_classes, binding)
 
     n_double, rate_agree, disagreements = agreement(frame)
     print(f"\ninter-rater agreement: {n_double} points read twice or more", end="")

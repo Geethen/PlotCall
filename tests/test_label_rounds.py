@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+import label_rounds  # noqa: E402
 from label_rounds import agreement  # noqa: E402
 
 
@@ -122,3 +123,24 @@ def test_a_point_only_one_person_read_is_not_counted():
     assert n == 0
     assert rate != rate
     assert dis.empty
+
+
+def test_a_one_date_campaign_is_reported_by_class(tmp_path, capsys):
+    path = tmp_path / "one.csv"
+    # class_2018 is another campaign's column in the same Sheet.
+    path.write_text("campaign,batch_id,point_id,expert_id,class_2018,class_2024,channel\n"
+                    "c,b,0012,e1,,1,\nc,b,0012,e2,,1,\nc,b,0013,e1,,,\n")
+    frame = label_rounds.dedupe(label_rounds.read_files([path]))
+    calls = label_rounds.fill_calls(frame)
+    assert sorted(calls["transition"]) == ["", "1", "1"]
+    assert "0012" in set(calls["point_id"])
+    assert label_rounds.agreement(calls)[:2] == (1, 1.0)
+    label_rounds.report(frame)
+    out = capsys.readouterr().out
+    assert "classes:" in out and "transition" not in out
+
+
+def test_a_half_filled_two_date_row_is_not_a_call():
+    frame = pd.DataFrame({"campaign": ["c", "c"], "class_2018": ["A", "A"],
+                          "class_2024": ["", "B"], "transition": ["", "A -> B"]})
+    assert list(label_rounds.fill_calls(frame)["transition"]) == ["", "A -> B"]

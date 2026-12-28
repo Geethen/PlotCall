@@ -1,0 +1,22 @@
+# The public demo: two dates, no account needed. Opened by label_app.html?demo=change
+project:
+  campaign: demo-change
+  title: Land-cover change 2018 to 2024
+  heading: PlotCall
+labelling:
+  dates: [2018, 2024]
+  ask_change_year: true
+classes:
+  - { id: nature, name: Nature,   colour: "#2f9e44", hint: "neither farmed nor built: forest, grass, wetland, water, bare ground" }
+  - { id: crop,   name: Cropland, colour: "#f0a30a", hint: "ploughed, sown or planted for harvest" }
+  - { id: built,  name: Built-up, colour: "#d6336c", hint: "buildings, roads, yards, construction sites" }
+evidence:
+  wayback: true
+layers:
+  - name: Topographic map
+    type: xyz
+    url: https://a.tile.opentopomap.org/{z}/{x}/{y}.png
+    attribution: OpenTopoMap (CC-BY-SA)
+    max_zoom: 17
+experts:
+  - { id: guest, name: Guest }

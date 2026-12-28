@@ -1,0 +1,354 @@
+"""The app and the setup page in a browser, on the local server, as configured.
+
+test_label_app.py covers the app on its built-in legend; this covers what
+plotcall.yaml changes. Everything off this machine is blocked.
+"""
+import csv
+import json
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import plotcall  # noqa: E402
+
+ONE_DATE = """
+project: {campaign: demo, title: Demo}
+labelling: {dates: [2021]}
+classes:
+  - {id: forest, name: Forest land, colour: "#1b7837", hint: trees}
+  - {id: water, name: Open water, colour: "#1c7ed6", hint: wet}
+evidence: {}
+layers:
+  - {name: My tiles, type: xyz, url: "https://tiles.example/{z}/{x}/{y}.png"}
+experts: [{id: e1, name: Ann}]
+"""
+POINTS = "id,lon,lat\n001,10.0,60.0\n002,10.1,60.1\n"
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_api.sync_playwright() as pw:
+        try:
+            b = pw.chromium.launch(args=["--no-sandbox"])
+        except Exception as err:
+            pytest.skip(f"chromium unavailable: {err}")
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def site(tmp_path, browser, monkeypatch):
+    """A running server on its own config, batches and labels; and a page opener."""
+    config = tmp_path / "plotcall.yaml"
+    batches = tmp_path / "batches"
+    monkeypatch.setattr(plotcall.EarthEngine, "token",
+                        lambda self: self.missing("not in this test"))
+    real = plotcall.add_points
+    monkeypatch.setattr(plotcall, "add_points",
+                        lambda *a, **k: real(*a, **{**k, "outdir": batches}))
+    httpd = plotcall.make_server(config, 0, tmp_path / "labels")
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://localhost:{httpd.server_port}"
+    contexts = []
+
+    class Site:
+        folder = tmp_path
+        asked = []
+
+        def configure(self, text, points=POINTS):
+            config.write_text(text, encoding="utf-8")
+            if points:
+                plotcall.add_points("p.csv", points, plotcall.Config(config))
+
+        def open(self, page_name):
+            ctx = browser.new_context(bypass_csp=page_name.startswith("label_app"),
+                                      viewport={"width": 1400, "height": 900})
+            contexts.append(ctx)
+
+            def route(r):
+                url = r.request.url
+                if url.startswith(base + "/batches/"):
+                    path = batches / url.split("/batches/")[1].split("?")[0]
+                    return r.fulfill(status=200 if path.exists() else 404,
+                                     content_type="application/json",
+                                     body=path.read_text() if path.exists() else "")
+                if url.startswith((base, "blob:", "data:")):
+                    return r.continue_()
+                self.asked.append(url)
+                return r.abort()
+            ctx.route("**/*", route)
+            page = ctx.new_page()
+            page.problems = []
+            page.on("pageerror", lambda e: page.problems.append(str(e)))
+            page.goto(f"{base}/{page_name}")
+            return page
+
+        def labels(self):
+            path = tmp_path / "labels" / "demo.csv"
+            return list(csv.DictReader(path.open(encoding="utf-8"))) if path.exists() else []
+
+    yield Site()
+    for ctx in contexts:
+        ctx.close()
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def start(site, text=ONE_DATE, extra=""):
+    site.configure(text)
+    page = site.open("label_app.html?batch=batches/demo-r1-001.json&expert=e1" + extra)
+    page.wait_for_function("typeof S !== 'undefined' && S.points.length > 0")
+    page.evaluate("hideLoading()")
+    page.wait_for_timeout(600)
+    return page
+
+
+def test_a_broken_config_stops_the_app_and_says_why(site):
+    site.configure("project: {campaign: demo}\nevidense: {}\n", points=None)
+    page = site.open("label_app.html")
+    page.wait_for_selector("text=evidense")
+
+
+def test_setup_page_writes_a_config_the_app_accepts(site):
+    site.configure(ONE_DATE, points=None)
+    page = site.open("setup.html")
+    page.wait_for_selector("#problems :text('aved')")
+    page.click("text=Two dates")
+    page.wait_for_selector("text=Fill in the \"Before\" date")
+    assert page.is_disabled("#save")
+    page.fill("#date0", "2016")
+    page.click("#add-class")
+    page.locator("[placeholder=Name][aria-label=Name]").nth(2).fill("Bare rock")
+    page.check("#ev-sentinel2_chips")
+    page.click("#save")
+    page.wait_for_selector("#problems >> text=Saved.")
+    text = (site.folder / "plotcall.yaml").read_text(encoding="utf-8")
+    assert "id: bare-rock" in text and "sentinel2_chips: true" in text
+    page.set_input_files("#points", files=[{
+        "name": "p.csv", "mimeType": "text/csv", "buffer": POINTS.encode()}])
+    page.click("#add-points")
+    page.wait_for_selector("text=2 points added in 1 batch")
+    assert page.problems == []
+    app = site.open("label_app.html")
+    app.wait_for_function("typeof SCHEME !== 'undefined' && S.manifest && S.manifest.length === 1")
+    assert app.evaluate("SCHEME.keys") == ["c2016", "c2021"]
+    assert app.evaluate("CLASSES.map(c => c.key)") == ["forest", "water", "bare-rock"]
+
+
+def test_one_date_is_labelled_and_saved_to_disk(site):
+    page = start(site)
+    assert page.locator("#date-calls").inner_text().count("2021") >= 1
+    page.keyboard.press("a")
+    page.keyboard.press("2")
+    page.keyboard.press("Enter")
+    page.wait_for_function("Outbox.size() === 0 && SYNC.state === 'accepted'", timeout=15000)
+    [row] = site.labels()
+    assert row["point_id"] == "001" and row["class_2021"] == "forest"
+    assert row["expert_id"] == "e1" and row["campaign"] == "demo"
+    assert row["transition"] == "" and row["is_change"] == ""
+    # Another browser, same person: the answer comes back from the file.
+    again = site.open("label_app.html?batch=batches/demo-r1-001.json&expert=e1")
+    again.wait_for_function("typeof S !== 'undefined' && S.labels && Object.keys(S.labels).length === 1")
+    assert page.problems == [] and again.problems == []
+
+
+def test_nothing_from_the_built_in_legend_is_left(site):
+    page = start(site)
+    text = page.evaluate("document.body.textContent")
+    for word in ("2018", "Cropland", "Artificial"):
+        shown = page.evaluate("""w => [...document.querySelectorAll('body *')]
+            .filter(e => !['SCRIPT', 'STYLE', 'OPTION'].includes(e.tagName) && !e.children.length
+                         && e.textContent.includes(w)).map(e => e.id + ': ' + e.textContent.slice(0, 80))""", word)
+        assert shown == [], (word, shown)
+    assert "Forest land" in text
+
+
+def test_evidence_that_is_off_is_not_offered(site):
+    page = start(site)
+    for sel in ("#ev-mod-spectral", "#ev-mod-series", "#ev-off"):
+        assert not page.is_visible(sel), sel
+    assert page.evaluate("USES_EVIDENCE") is False
+    assert not [u for u in site.asked if "earthengine" in u]
+
+
+def test_an_own_layer_is_offered(site):
+    page = start(site)
+    assert "My tiles" in page.locator("#user-layers").inner_text() \
+        or "My tiles" in page.locator("#user-layers").text_content()
+
+
+def test_another_campaigns_batches_are_not_listed(site):
+    start(site)
+    site.configure(ONE_DATE.replace("campaign: demo", "campaign: other"))
+    page = site.open("label_app.html")
+    page.wait_for_function("typeof S !== 'undefined' && S.manifest && S.manifest.length")
+    assert page.evaluate("S.manifest.map(b => b.batch_id)") == ["other-r1-001"]
+
+
+def test_an_old_sheet_script_is_not_sent_answers_it_would_drop(site):
+    """An older Code.gs answers ok and throws class_2021 away."""
+    page = start(site)
+    sent = []
+
+    def old(route):
+        if route.request.method == "POST":
+            sent.append(route.request.post_data)
+            return route.fulfill(json={"ok": True, "accepted": ["001"]})
+        return route.fulfill(json={"ok": True, "rows": [], "labelled": []})
+    page.route("**/api/labels*", old)
+    page.evaluate("syncPing()")
+    page.keyboard.press("a")
+    page.keyboard.press("2")
+    page.keyboard.press("Enter")
+    page.wait_for_function("SYNC.state === 'rejected'", timeout=15000)
+    page.wait_for_timeout(2500)
+    assert sent == [] and page.evaluate("Outbox.size()") == 1
+
+
+def test_changing_a_date_in_setup_changes_its_column(site):
+    """An example's dates carry labels. Left behind, they misfile the answers."""
+    site.configure(ONE_DATE.replace("[2021]", '[{label: "2021", date: 2021-07-01, hint: x}]'),
+                   points=None)
+    page = site.open("setup.html")
+    page.wait_for_selector("#problems :text('aved')")
+    page.fill("#date0", "2022")
+    page.click("#save")
+    page.wait_for_selector("#problems >> text=Saved.")
+    app = site.open("label_app.html")
+    app.wait_for_function("typeof SCHEME !== 'undefined'")
+    assert app.evaluate("SCHEME.first.col") == "class_2022"
+    # Imagery only stays imagery only after a save.
+    assert app.evaluate("USES_EVIDENCE") is False
+
+
+def test_setup_locks_classes_that_have_labels_but_not_new_ones(site):
+    site.configure(ONE_DATE)
+    (site.folder / "labels").mkdir()
+    (site.folder / "labels" / "demo.csv").write_text("campaign,point_id\ndemo,001\n")
+    page = site.open("setup.html")
+    page.wait_for_selector("text=already has 1 label")
+    page.click("#add-class")
+    remove = page.locator("[aria-label='Remove class']")
+    assert [remove.nth(i).is_disabled() for i in range(3)] == [True, True, False]
+
+
+def test_setup_keeps_a_layer_valid_when_its_kind_changes(site):
+    site.configure(ONE_DATE, points=None)
+    page = site.open("setup.html")
+    page.wait_for_selector("#problems :text('aved')")
+    card = page.locator(".layer").first
+    card.locator("input[placeholder*='{z}']").fill("https://t.example/{year}/{z}/{x}/{y}.png")
+    page.wait_for_selector("#problems :text('aved')")
+    page.get_by_text("Offer it as a background map").click()
+    card.locator("select").first.select_option("cog")
+    page.locator("input[placeholder*='map.tif']").fill("https://t.example/map.tif")
+    page.wait_for_selector("#problems :text('aved')")
+
+
+def test_renaming_a_class_renames_what_is_saved(site):
+    """Codes are out of sight, so one that stays behind is found out in R."""
+    site.configure(ONE_DATE.replace("id: water, name: Open water", "id: water, name: Water"),
+                   points=None)
+    page = site.open("setup.html")
+    names = page.locator("[aria-label=Name].mid")
+    names.nth(1).fill("Bog")
+    page.click("#save")
+    page.wait_for_selector("#problems >> text=Saved.")
+    text = (site.folder / "plotcall.yaml").read_text(encoding="utf-8")
+    assert "id: bog" in text and "id: water" not in text
+    # `forest` was given its own code; that is kept, and shown.
+    names.nth(0).fill("Woodland")
+    assert "saved as forest" in page.locator("#form").inner_text()
+
+
+def test_points_chosen_before_saving_are_not_lost(site):
+    site.configure(ONE_DATE, points=None)
+    page = site.open("setup.html")
+    page.wait_for_selector("#problems >> text=Saved.")
+    page.set_input_files("#points", files=[{
+        "name": "p.csv", "mimeType": "text/csv", "buffer": POINTS.encode()}])
+    page.fill("#campaign", "renamed")
+    page.click("#add-points")
+    page.wait_for_selector("text=2 points added")
+    assert "campaign: renamed" in (site.folder / "plotcall.yaml").read_text(encoding="utf-8")
+    assert page.get_attribute("#points-said a", "href").endswith("renamed-r1-001.json")
+
+
+def demo_page(page):
+    page.wait_for_function("typeof S !== 'undefined' && S.points.length > 0")
+    page.evaluate("hideLoading()")
+    page.wait_for_timeout(300)
+
+
+def label(page):
+    for key in ("a", "2", "Enter"):
+        page.keyboard.press(key)
+    page.wait_for_function("Object.keys(S.labels).length === 1")
+    page.wait_for_timeout(500)
+
+
+def test_try_it_uses_unsaved_settings_and_saves_nothing(site):
+    site.configure(ONE_DATE + "backend: {sheet_url: 'https://sheet.example/exec'}\n", points=None)
+    before = (site.folder / "plotcall.yaml").read_text(encoding="utf-8")
+    page = site.open("setup.html")
+    page.locator("[aria-label=Name].mid").nth(0).fill("Woodland")
+    with page.expect_popup() as popup:
+        page.click("#try")
+    app = popup.value
+    # The popup keeps the page's policy, which refuses wait_for_function.
+    app.wait_for_selector("#date-calls >> text=Woodland")
+    app.wait_for_timeout(1500)
+    assert app.is_visible("#demo-note")
+    assert (site.folder / "plotcall.yaml").read_text(encoding="utf-8") == before
+    assert not [u for u in site.asked if "sheet.example" in u]
+
+
+@pytest.mark.parametrize("name, answers", [("one-date", 1), ("change", 2)])
+def test_the_public_demo_labels_and_sends_nothing(site, name, answers):
+    site.configure(ONE_DATE + "backend: {sheet_url: 'https://sheet.example/exec'}\n")
+    page = site.open(f"label_app.html?demo={name}&sheetUrl=https://sheet.example/exec")
+    demo_page(page)
+    assert page.evaluate("[SCHEME.dates.length, Expert.id(), CFG.sheetUrl]") == [answers, "guest", ""]
+    if answers == 2:
+        page.keyboard.press("z")
+    label(page)
+    assert page.evaluate("Outbox.size()") == 0
+    assert site.labels() == [] and not [u for u in site.asked if "sheet.example" in u]
+    assert page.problems == []
+
+
+def test_a_demo_name_cannot_reach_another_file(site):
+    site.configure(ONE_DATE)
+    page = site.open("label_app.html?demo=../plotcall")
+    page.wait_for_function("typeof CFG !== 'undefined'")
+    assert not page.evaluate("CFG.demo")
+
+
+def test_the_last_interpreter_is_not_carried_into_another_campaign(site):
+    two = ONE_DATE.replace("[{id: e1, name: Ann}]", "[{id: anna, name: Anna}, {id: bob, name: Bob}]")
+    site.configure(two)
+    page = site.open("label_app.html")
+    page.evaluate("""localStorage.setItem('recover-labels:expert:demo',
+                     JSON.stringify({id: 'e1', name: 'Ann'}))""")
+    page.reload()
+    page.wait_for_function("typeof Expert !== 'undefined' && S.batch")
+    assert page.evaluate("Expert.id()") == ""
+
+
+def test_a_label_reaches_the_file_at_once(site):
+    page = start(site)
+    label(page)
+    page.wait_for_function("Outbox.size() === 0", timeout=2000)
+    assert len(site.labels()) == 1
+
+
+def test_a_batch_for_everyone_opens_for_a_returning_interpreter(site):
+    site.configure(ONE_DATE)
+    page = site.open("label_app.html?expert=e1")
+    page.wait_for_function("typeof S !== 'undefined' && S.batch")
+    assert page.evaluate("S.batch.batch_id") == "demo-r1-001"

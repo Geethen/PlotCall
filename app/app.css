@@ -950,6 +950,9 @@
   #ev-film { position: absolute; left: 10px; bottom: 8px; z-index: 3;
              right: calc(var(--panel-w, 430px) + 28px);
              pointer-events: none; }
+  /* Stop short of the Map controls while a card there is open: on a laptop the
+     strip lay over the last cards and took their clicks. It scrolls instead. */
+  .controls-open #ev-film { right: min(calc(var(--panel-w, 430px) + 340px), calc(100% - 210px)); }
   #ev-chip-controls { display: flex; gap: 8px; align-items: center;
     pointer-events: auto; background: var(--glass-2);
     backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
@@ -1221,6 +1224,7 @@
      larger than the 11.5 px this app used before the scale came up. */
   @media (max-height: 780px) {
     body { font-size: 13px; }
+    .controls-open #ev-film { right: min(calc(var(--panel-w, 430px) + 290px), calc(100% - 210px)); }
     #ctrl-right {
       top: 10px; right: calc(var(--panel-w, 430px) + 20px); width: 260px;
       max-height: calc(100% - 20px); border-radius: 30px;

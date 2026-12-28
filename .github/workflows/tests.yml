@@ -18,6 +18,12 @@ on:
       - 'tests/test_label_rounds.py'
       - 'tests/test_chip_ramp.py'
       - 'tests/test_label_batches.py'
+      - 'tests/test_settings.py'
+      - 'tests/test_local_server.py'
+      - 'tests/test_apps_script.py'
+      - 'tests/test_configured_app.py'
+      - 'plotcall.py'
+      - 'examples/**'
       - '.github/workflows/tests.yml'
   pull_request:
     paths:
@@ -33,6 +39,12 @@ on:
       - 'tests/test_label_rounds.py'
       - 'tests/test_chip_ramp.py'
       - 'tests/test_label_batches.py'
+      - 'tests/test_settings.py'
+      - 'tests/test_local_server.py'
+      - 'tests/test_apps_script.py'
+      - 'tests/test_configured_app.py'
+      - 'plotcall.py'
+      - 'examples/**'
       - '.github/workflows/tests.yml'
   workflow_dispatch:
 
@@ -103,29 +115,17 @@ jobs:
           # pixel. The lazy import is what hid it -- every module still
           # imported, so the failure landed test by test rather than at
           # collection, and the geo env has pyproj so it passed locally.
-          pip install pytest pandas playwright pillow pyproj
+          pip install pytest pandas playwright pillow pyproj pyyaml
           playwright install --with-deps chromium
 
-      - name: Syntax-check the app's inline scripts
+      - name: Check the app's script files and the configurations
         run: |
-          python - <<'EOF'
-          import pathlib, re, subprocess, sys, tempfile, os
-          src = pathlib.Path("app/label_app.html").read_text(encoding="utf-8")
-          blocks = re.findall(r"<script>(.*?)</script>", src, re.S)
-          assert blocks, "no inline script found in label_app.html"
-          bad = 0
-          for i, b in enumerate(blocks):
-              with tempfile.NamedTemporaryFile("w", suffix=".js",
-                                               delete=False, encoding="utf-8") as f:
-                  f.write(b); p = f.name
-              r = subprocess.run(["node", "--check", p],
-                                 capture_output=True, text=True)
-              if r.returncode:
-                  print(f"::error::inline script block {i} does not parse")
-                  print(r.stderr); bad = 1
-              os.unlink(p)
-          sys.exit(bad)
-          EOF
+          fail=0
+          for f in app/js/*.js app/config.js; do
+            node --check "$f" || fail=1
+          done
+          node tools/check_config.js app/plotcall.yaml examples/*.yaml app/demo/*.yaml || fail=1
+          exit $fail
 
       # Inline handlers need every function they name to be a global, are
       # invisible to tooling, and are what makes a `script-src` CSP impossible.
@@ -154,7 +154,9 @@ jobs:
           # not listed here, which is the state the header calls a comment.
           pytest tests/test_label_app.py tests/test_chip_ramp.py \
                  tests/test_label_cell.py tests/test_label_rounds.py \
-                 tests/test_label_batches.py -q --tb=short | tee result.txt
+                 tests/test_label_batches.py tests/test_settings.py \
+                 tests/test_local_server.py tests/test_apps_script.py \
+                 tests/test_configured_app.py -q --tb=short | tee result.txt
           if grep -qE '^[0-9]+ skipped' result.txt; then
             echo "::error::every test skipped -- chromium or node did not install"
             exit 1

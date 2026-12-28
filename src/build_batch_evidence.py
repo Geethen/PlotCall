@@ -95,7 +95,7 @@ ESRI_NAMES = {1: "water", 2: "trees", 4: "flooded vegetation", 5: "crops",
 #: 2017-2025, spanning both endpoints and one year of later context.
 ESRI_YEARS = tuple(range(2017, 2026))
 
-#: The two dates the label is about.
+#: The years the label is about, unless --label-years says otherwise. One or two.
 LABEL_YEARS = (2018, 2024)
 
 
@@ -156,23 +156,23 @@ def season_groups(points: list[dict]) -> dict[str, list[int]]:
 #: `end` is the last year the dataset can answer for and is rendered beside
 #: every value -- the rule the app establishes is that nothing goes on screen
 #: without one.
-VALUE_ROWS = [
-    {"group": "state", "group_label": "What is here", "key": "dw_2018", "label": "Dynamic World 2018", "dataset": ASSETS["dw"],
-     "end": 2018, "res": "10 m", "pair": "dw", "pair_label": "Dynamic World"},
-    {"group": "state", "group_label": "What is here", "key": "dw_2024", "label": "Dynamic World 2024", "dataset": ASSETS["dw"],
-     "end": 2024, "res": "10 m", "pair": "dw", "pair_label": "Dynamic World"},
-    {"group": "built", "group_label": "Built", "key": "dw_built_2018", "label": "built prob. 2018", "dataset": ASSETS["dw"],
-     "end": 2018, "res": "10 m", "pair": "dwbuilt", "pair_label": "built probability"},
-    {"group": "built", "group_label": "Built", "key": "dw_built_2024", "label": "built prob. 2024", "dataset": ASSETS["dw"],
-     "end": 2024, "res": "10 m", "pair": "dwbuilt", "pair_label": "built probability"},
-    {"group": "veg", "group_label": "Farmed or felled", "key": "dw_crop_2018", "label": "crop prob. 2018", "dataset": ASSETS["dw"],
-     "end": 2018, "res": "10 m", "pair": "dwcrop", "pair_label": "crop probability"},
-    {"group": "veg", "group_label": "Farmed or felled", "key": "dw_crop_2024", "label": "crop prob. 2024", "dataset": ASSETS["dw"],
-     "end": 2024, "res": "10 m", "pair": "dwcrop", "pair_label": "crop probability"},
-    {"group": "veg", "group_label": "Farmed or felled", "key": "dw_tree_2018", "label": "tree prob. 2018", "dataset": ASSETS["dw"],
-     "end": 2018, "res": "10 m", "pair": "dwtree", "pair_label": "tree probability"},
-    {"group": "veg", "group_label": "Farmed or felled", "key": "dw_tree_2024", "label": "tree prob. 2024", "dataset": ASSETS["dw"],
-     "end": 2024, "res": "10 m", "pair": "dwtree", "pair_label": "tree probability"},
+def dynamic_world_rows(years: tuple[int, ...]) -> list[dict]:
+    """Dynamic World at each label date: the only rows that follow the campaign."""
+    rows = []
+    for group, group_label, key, label, pair, pair_label in (
+            ("state", "What is here", "dw", "Dynamic World", "dw", "Dynamic World"),
+            ("built", "Built", "dw_built", "built prob.", "dwbuilt", "built probability"),
+            ("veg", "Farmed or felled", "dw_crop", "crop prob.", "dwcrop", "crop probability"),
+            ("veg", "Farmed or felled", "dw_tree", "tree prob.", "dwtree", "tree probability")):
+        rows += [{"group": group, "group_label": group_label, "key": f"{key}_{y}",
+                  "label": f"{label} {y}", "dataset": ASSETS["dw"], "end": y,
+                  "res": "10 m", "pair": pair, "pair_label": pair_label}
+                 for y in years]
+    return rows
+
+
+#: The rows that are the same for every campaign.
+FIXED_ROWS = [
     {"group": "state", "group_label": "What is here", "key": "wc_2020", "label": "WorldCover 2020", "dataset": ASSETS["wc_2020"],
      "end": 2020, "res": "10 m",
      "note": "v100 and v200 disagree on this boundary often enough that the "
@@ -214,7 +214,7 @@ VALUE_ROWS = [
              "ocean reads, because the layer answers everywhere."},
 ]
 
-VALUE_ROWS += [
+FIXED_ROWS += [
     {"group": "state", "group_label": "What is here",
      "key": f"esri_{y}", "label": f"ESRI land cover {y}",
      "dataset": ASSETS["esri_lc"], "end": y, "res": "10 m",
@@ -227,7 +227,15 @@ VALUE_ROWS += [
 ]
 
 
-def evidence_schema(points: list[dict]) -> dict:
+def value_rows(label_years: tuple[int, ...] = LABEL_YEARS) -> list[dict]:
+    return dynamic_world_rows(label_years) + FIXED_ROWS
+
+
+VALUE_ROWS = value_rows()
+
+
+def evidence_schema(points: list[dict],
+                    label_years: tuple[int, ...] = LABEL_YEARS) -> dict:
     """The batch-level half of the contract.
 
     Dataset names, end years and resolutions are written once here rather than
@@ -237,7 +245,7 @@ def evidence_schema(points: list[dict]) -> dict:
     seasons = sorted({season_key(float(p["lat"])) for p in points})
     return {
         "version": EVIDENCE_VERSION,
-        "rows": VALUE_ROWS,
+        "rows": value_rows(label_years),
         "timeline": {
             "years": list(range(YEAR_FIRST, YEAR_LAST + 1)),
             "series": ["ndvi", "ndmi", "nbr"],
@@ -453,16 +461,18 @@ def _timeline_cell(ee, point: dict, season: dict, scale: int,
 
 
 def point_values(ee, points: list[dict], scale: int = 10,
-                 chunk: int = CHUNK) -> dict[int, dict]:
+                 chunk: int = CHUNK,
+                 label_years: tuple[int, ...] = LABEL_YEARS) -> dict[int, dict]:
     """The core point values, in chunks of `chunk` points."""
     out: dict[int, dict] = {}
     for part in _chunks(list(range(len(points))), chunk):
-        out.update(_point_values_chunk(ee, points, part, scale))
+        out.update(_point_values_chunk(ee, points, part, scale, label_years))
     return out
 
 
 def _point_values_chunk(ee, points: list[dict], indices: list[int],
-                        scale: int) -> dict[int, dict]:
+                        scale: int,
+                        label_years: tuple[int, ...] = LABEL_YEARS) -> dict[int, dict]:
     """One reduceRegions per dataset, over this chunk."""
     fc = _fc(ee, points, indices)
     out: dict[int, dict] = {i: {} for i in indices}
@@ -474,7 +484,7 @@ def _point_values_chunk(ee, points: list[dict], indices: list[int],
                     out[i][dst] = cast(props[src])
 
     # ── Dynamic World: the modal class and three probabilities, per year ────
-    for year in LABEL_YEARS:
+    for year in label_years:
         col = (ee.ImageCollection(ASSETS["dw"])
                .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
                .filterBounds(fc.geometry()))     # the points, not their bounds
@@ -592,7 +602,8 @@ def _name(names: list[str], value):
 
 # ---------------------------------------------------------------------------
 def add_evidence(batch: dict, *, scale: int = 10, chunk: int = CHUNK,
-                 quiet: bool = False) -> dict:
+                 quiet: bool = False,
+                 label_years: tuple[int, ...] = LABEL_YEARS) -> dict:
     """Fill in ``evidence_schema`` on the batch and ``evidence`` on each point."""
     points = batch.get("points") or []
     if not points:
@@ -606,7 +617,8 @@ def add_evidence(batch: dict, *, scale: int = 10, chunk: int = CHUNK,
         say(f"  season {name}: {len(indices)} points")
 
     say(f"  point values… ({len(points)} points, {chunk} per request)")
-    values = point_values(ee, points, scale=scale, chunk=chunk)
+    values = point_values(ee, points, scale=scale, chunk=chunk,
+                          label_years=label_years)
 
     timelines: dict[int, dict] = {}
     for name, indices in groups.items():
@@ -617,7 +629,7 @@ def add_evidence(batch: dict, *, scale: int = 10, chunk: int = CHUNK,
 
     for i, point in enumerate(points):
         point["evidence"] = {"v": values.get(i, {}), "t": timelines.get(i, {})}
-    batch["evidence_schema"] = evidence_schema(points)
+    batch["evidence_schema"] = evidence_schema(points, label_years)
     batch["evidence_version"] = EVIDENCE_VERSION
     return batch
 
@@ -631,6 +643,34 @@ def size_note(batch: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
+def label_years(text: str) -> tuple[int, ...]:
+    """`2024` or `2019,2023`. Dynamic World starts in 2015."""
+    try:
+        years = tuple(int(y) for y in text.split(","))
+    except ValueError:
+        years = ()
+    if not 1 <= len(years) <= 2 or min(years) < 2015 or list(years) != sorted(set(years)):
+        raise argparse.ArgumentTypeError("one or two years from 2015 on, earliest first")
+    return years
+
+
+def configured_years(campaign: str | None) -> tuple[int, ...]:
+    """The label years in app/plotcall.yaml, when it describes this campaign."""
+    import yaml
+
+    path = Path(__file__).resolve().parent.parent / "app" / "plotcall.yaml"
+    try:
+        doc = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        if doc["project"]["campaign"] != campaign:
+            return LABEL_YEARS
+        dates = [d.get("date") or d["label"] if isinstance(d, dict) else d
+                 for d in doc["labelling"]["dates"]]
+        # Dynamic World starts in 2015; an earlier date has no such row.
+        return tuple(sorted({int(d[:4]) for d in dates if int(d[:4]) >= 2015}))
+    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError):
+        return LABEL_YEARS
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -644,6 +684,11 @@ def main() -> None:
                         help=f"points per Earth Engine request (default {CHUNK}). "
                              "Lower it if a global batch still answers 'User "
                              "memory limit exceeded'.")
+    parser.add_argument("--label-years", type=label_years,
+                        help="the year(s) being labelled, as in plotcall.yaml, "
+                             "e.g. 2024 or 2019,2023 (default: from "
+                             "app/plotcall.yaml if it is this campaign, else "
+                             "2018,2024)")
     parser.add_argument("--show-seasons", action="store_true",
                         help="print the season table and exit; needs no Earth "
                              "Engine, and is the part most worth checking")
@@ -668,7 +713,9 @@ def main() -> None:
         parser.error("pass --batch (or --show-seasons)")
     batch = json.loads(args.batch.read_text())
     print(f"{args.batch}")
-    add_evidence(batch, scale=args.scale, chunk=args.chunk)
+    years = args.label_years or configured_years(batch.get("campaign"))
+    print(f"  label years: {', '.join(map(str, years))}")
+    add_evidence(batch, scale=args.scale, chunk=args.chunk, label_years=years)
     out = args.out or args.batch
     out.write_text(json.dumps(batch, indent=1))
     print(size_note(batch))

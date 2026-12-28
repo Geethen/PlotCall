@@ -44,7 +44,7 @@
      host that can set headers should add it. -->
 <meta http-equiv="Content-Security-Policy"
       content="object-src 'none'; base-uri 'self'; form-action 'none';
-               script-src 'self' https://unpkg.com https://cdn.jsdelivr.net
+               script-src 'self' 'wasm-unsafe-eval' https://unpkg.com https://cdn.jsdelivr.net
                           https://accounts.google.com https://*.gstatic.com
                           https://apis.google.com;
                worker-src blob:; child-src blob:">
@@ -90,7 +90,9 @@
 <header>
   <h1>PlotCall · land-cover interpretation</h1>
   <span class="sub" id="batch-line">No batch loaded</span>
+  <span class="pill" id="demo-note" style="display:none" title="Labels made here stay in this browser and are not collected.">Demo · nothing is sent</span>
   <span class="spacer"></span>
+  <a class="sub" id="setup-link" href="setup.html" style="display:none">Set up</a>
   <span class="sub">ecologist</span>
   <select id="who" aria-label="Select ecologist" title="Choose your name so your labels are saved in the correct workspace. Independent overlap samples are used to measure agreement between ecologists."></select>
   <input type="text" id="who-other" placeholder="Your name" autocomplete="off"
@@ -164,7 +166,7 @@
                was an unremarkable checkbox above six dead controls. Said as
                what it is, and the disabled state below now says why. -->
           <label class="master"><input type="checkbox" id="wb-on"><span>
-            <b>Turn on archive imagery</b> — compare the two target years</span></label>
+            <b>Turn on archive imagery</b> — the high-resolution captures nearest the label dates</span></label>
           <div class="row">
             <button id="wb-prev" title="Older capture" disabled>‹</button>
             <select id="wb-select" aria-label="Capture date (left)" disabled><option>loading…</option></select>
@@ -185,8 +187,8 @@
           </div>
           <div class="row">
             <button id="wb-snap" style="flex:1" disabled
-              title="Left = the release closest to 2018, right = the newest. The task is a 2018→2024 comparison, so this is the default worth starting from.">
-              Set nearest imagery to 2018 ⇆ 2024</button>
+              title="Go back to the releases closest to the dates being labelled.">
+              Set nearest imagery to the label dates</button>
           </div>
           <div class="row">
             <span style="color:var(--muted)" id="wb-op-lab">Opacity</span>
@@ -213,6 +215,7 @@
               <option value="esri-labels">Esri imagery + place labels</option>
               <optgroup label="Sentinel-2 cloudless (10 m)" id="base-eox"></optgroup>
               <option value="osm">OpenStreetMap</option>
+              <optgroup label="Campaign basemaps" id="base-user" hidden></optgroup>
             </select>
           </div>
           <!-- ONE span, not a bare text node plus a <b>. `.card label` is
@@ -236,8 +239,11 @@
 
       <div class="card aux" id="c-ee">
         <button type="button" class="hdr" data-toggle="b-ee" aria-expanded="true"
-             aria-controls="b-ee">🌍 Earth Engine <span class="caret" aria-hidden="true">▾</span></button>
+             aria-controls="b-ee">🌍 Reference layers <span class="caret" aria-hidden="true">▾</span></button>
         <div id="b-ee">
+          <!-- The campaign's own layers sit above the connection: tiles, WMS and
+               GeoTIFFs need no Earth Engine at all. -->
+          <div id="user-layers"></div>
           <div class="row"><button id="ee-signin" style="flex:1">Connect Earth Engine</button></div>
           <div id="ee-layers" style="display:none">
             <!-- The pixel inspector. Inside #ee-layers because it reads Earth
@@ -248,21 +254,21 @@
             <div id="ee-inspect">
               <label class="master"><input type="checkbox" id="insp-on"><span>
                 <b>🔎 Inspect map values</b> — then click anywhere on the map</span></label>
-              <div class="note" id="insp-note">View Sentinel-2 values for 2018
-                and 2024 at any clicked pixel, plus the active reference layer.
+              <div class="note" id="insp-note">View Sentinel-2 values for the
+                label years at any clicked pixel, plus the active reference layer.
                 <b>These values describe the clicked location, not the yellow
                 label square</b>, and are not saved with your interpretation.</div>
               <div id="insp-out" style="display:none"></div>
             </div>
             <div id="ee-presets"></div>
-            <div class="row">
-              <span style="color:var(--muted)" id="ee-op-lab">Opacity</span>
-              <input type="range" id="ee-opacity" min="0" max="100" value="70"
-                     aria-labelledby="ee-op-lab" style="flex:1">
-            </div>
-            <div id="ee-legend" style="display:none"></div>
-            <div id="ee-layer-note" style="display:none"></div>
           </div>
+          <div class="row" id="ee-op-row" style="display:none">
+            <span style="color:var(--muted)" id="ee-op-lab">Opacity</span>
+            <input type="range" id="ee-opacity" min="0" max="100" value="70"
+                   aria-labelledby="ee-op-lab" style="flex:1">
+          </div>
+          <div id="ee-legend" style="display:none"></div>
+          <div id="ee-layer-note" style="display:none"></div>
           <div class="note" id="ee-note">Optional reference layers. You can
             classify and save every sample without them. Interpret the imagery
             first, then use these products as supporting evidence.</div>
@@ -298,11 +304,11 @@
              aria-controls="b-keys">⌨ Shortcuts <span class="caret" aria-hidden="true">▾</span></button>
         <div id="b-keys" style="display:none">
           <div class="note" style="margin-top:0">
-            <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 2018 = Nature / Cropland / Artificial<br>
-            <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd> 2024 = Nature / Cropland / Artificial<br>
+            <span id="key-classes"></span>
             <kbd>Enter</kbd> save &amp; next · <kbd>←</kbd><kbd>→</kbd> move<br>
-            <kbd>Space</kbd> <i>hold</i> to flicker A ⇄ B<br>
-            <kbd>U</kbd> unsure · <kbd>K</kbd> cannot interpret · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> confidence
+            <span id="key-flicker"><kbd>Space</kbd> <i>hold</i> to flicker A ⇄ B<br></span>
+            <span id="key-flags"></span><br>
+            <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> confidence
           </div>
         </div>
       </div>
@@ -350,15 +356,8 @@
         <div id="pt-others" style="display:none"></div>
         <div id="cal-feedback" style="display:none"></div>
 
-        <div class="sec">
-          <div class="lab" role="heading" aria-level="2">Land cover in 2018 <span class="kbd-hint"><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></div>
-          <div class="choices" id="ch-2018"></div>
-        </div>
-
-        <div class="sec">
-          <div class="lab" role="heading" aria-level="2">Land cover in 2024 <span class="kbd-hint"><kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd></span></div>
-          <div class="choices" id="ch-2024"></div>
-        </div>
+        <!-- One block per labelled date, built by buildChoices(). -->
+        <div id="date-calls"></div>
 
         <div class="sec">
           <div class="lab" role="heading" aria-level="2">Image quality and interpretation flags</div>
@@ -428,6 +427,10 @@
              twenty-three rows of confident classifications are read as the
              answer and the interpreter spends their attention agreeing. They
              are still here, one click away, at the foot. -->
+        <div class="sec note-small" id="ev-off" style="display:none">The
+          Sentinel-2 evidence for this sample appears once Earth Engine is
+          connected (Reference layers card on the map). You can classify without
+          it.</div>
         <div class="sec" id="sec-evidence" style="display:none">
           <div class="lab" role="heading" aria-level="2">Evidence
             <span class="kbd-hint" id="ev-version"></span></div>
@@ -435,6 +438,7 @@
             measurements for the yellow 10 m label square. Interpret the imagery
             first; existing land-cover maps are listed last to reduce bias.</div>
 
+          <div id="ev-mod-spectral">
           <div class="ev-sub">
             <span class="ev-sub-lab">Spectral profile</span>
           </div>
@@ -443,7 +447,9 @@
           <div class="ev-why">Reflectance by wavelength for the 10 m label
             square, with one line per year. Shortwave infrared can help separate
             cropped fields from permanent pasture or rough grazing.</div>
+          </div>
 
+          <div id="ev-mod-series">
           <div class="ev-sub">
             <span class="ev-sub-lab">Vegetation index through time</span>
             <span class="ev-series" id="ev-series"></span>
@@ -453,13 +459,14 @@
             every usable observation behind them when <b>all observations</b>
             is on. Within-year cycles can distinguish cultivated fields from
             permanent pasture or rough grazing.</div>
+          </div>
 
           <details class="ev-fold" id="ev-values-fold">
             <summary>Existing land-cover map classifications</summary>
             <div class="ev-why">Reference classifications from Dynamic World,
               WorldCover, ESRI, GLanCE and Hansen. Check them after your own
               interpretation: products differ in date, resolution and class
-              definitions, and several do not extend to 2024.</div>
+              definitions, and several stop before the label dates.</div>
             <div id="ev-values"></div>
           </details>
         </div>
@@ -538,6 +545,9 @@
      see their headers. -->
 <script src="js/cell.js"></script>
 <script src="js/chips.js"></script>
+<script src="js/scheme.js"></script>
+<script src="js/layers.js"></script>
+<script src="js/live_evidence.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

@@ -9,6 +9,8 @@ dependencies = [
     # labelled pixel. Imported inside `cell()`, so an install without it fails
     # one call rather than one import.
     "pyproj>=3.6",
+    # plotcall.py: reading and checking plotcall.yaml.
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]

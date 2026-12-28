@@ -83,7 +83,7 @@ const CFG = Object.assign({
 
 // URL overrides, so one deployed file can serve several campaigns.
 {
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(CFG.demo ? '' : location.search);   // see demoConfig
   for (const k of ['sheetUrl', 'manifest', 'campaign', 'eeProject', 'eeClientId',
                    'submitToken', 'eeAuthMode', 'eeTokenUrl'])
     if (q.get(k)) CFG[k] = q.get(k);
@@ -124,22 +124,39 @@ const CFG = Object.assign({
 //:    same one: a car park or a road is Artificial *even where the cover is
 //:    grass*, because the class is what the feature IS. It gains greenhouses,
 //:    solar farms and dumps, which are in the typology and were nowhere here.
-const CLASSES = [
-  { key: 'Nature',     k: 'A', k2: 'Z', css: 'nature',
+//:
+//: `key` is the value written to the sheet; `name` is what the buttons say.
+//: A plotcall.yaml `classes:` list replaces this one wholesale (js/settings.js
+//: has already checked it and assigned the keys); the built-in list is the
+//: protocol below and what runs with no YAML at all.
+const BUILTIN_CLASSES = [
+  { key: 'Nature',     name: 'Nature',     k: 'A', k2: 'Z', css: 'nature',
     hint: 'anything that is neither farmed nor built: natural forest and timber plantation, shrub, grass, permanent pasture, wetland, water, bare rock, sand, ice and snow' },
-  { key: 'Cropland',   k: 'S', k2: 'X', css: 'cropland',
+  { key: 'Cropland',   name: 'Cropland',   k: 'S', k2: 'X', css: 'cropland',
     hint: 'planted and cultivated — arable, orchards, vineyards, olive groves, crop plantations (oil palm, rubber, coffee, tea, coconut), and grassland ploughed inside a rotation' },
-  { key: 'Artificial', k: 'D', k2: 'C', css: 'artificial',
+  { key: 'Artificial', name: 'Artificial', k: 'D', k2: 'C', css: 'artificial',
     hint: 'man-made cover: buildings, greenhouses, roads and railways over 3 m, yards and car parks, quarries and mines, dams, solar farms, dumps' }
 ];
+const CLASSES = Array.isArray(CFG.classes) && CFG.classes.length >= 2
+  ? CFG.classes : BUILTIN_CLASSES;
+//: The interpretation rules under the class list, from plotcall.yaml.
+const LEGEND_RULES = Array.isArray(CFG.rules) ? CFG.rules : [];
 
-//: The campaign's full class definitions. Overridable per deployment, with the
-//: RECOVER cribsheet as the default so a dragged-in copy of this folder still
-//: has the definitions one click away.
-const CRIBSHEET_URL = CFG.cribsheetUrl
-  || 'https://docs.google.com/document/d/1tofoeCzcGfMgpGNCG296d0eoi5a6TuqzoXpDJkNVOA8/edit';
+//: The dates being labelled. See js/scheme.js.
+const SCHEME = makeScheme(CFG.dates || PlotCallConfig.DEFAULT_DATES);
+//: Which evidence this campaign shows. No `evidence:` block means all of it.
+const EVIDENCE = CFG.evidence || PlotCallConfig.ALL_EVIDENCE;
+//: Years on the charts and the filmstrip when the batch was not baked.
+const LIVE_YEARS = CFG.evidenceYears
+  || Array.from({ length: Math.max(1, new Date().getFullYear() - 2017) }, (_, i) => 2017 + i);
+/** "2018 and 2024", or "2024". */
+const DATE_WORDS = SCHEME.dates.map(d => d.label).join(' and ');
 
-const FLAGS = [
+//: The campaign's full class definitions, linked from the legend. Empty means
+//: no link: another campaign's definitions behind this one's classes is worse.
+const CRIBSHEET_URL = CFG.cribsheetUrl || '';
+
+const ALL_FLAGS = [
   { key: 'unsure',        label: 'unsure',            k: 'U', tone: 'caution',
     tip: 'Use when you can make a best interpretation but the evidence is weak or ambiguous.' },
   { key: 'uninterpretable', label: 'cannot interpret', k: 'K', tone: 'caution',
@@ -147,9 +164,9 @@ const FLAGS = [
   { key: 'mixed',         label: 'mixed 10 m square', k: 'M', tone: 'caution',
     tip: 'The 10 m label square contains more than one class and the majority is uncertain.' },
   { key: 'imagery_gap',   label: 'imagery date gap',  k: 'G', tone: 'caution',
-    tip: 'The nearest captures are far from 2018 or 2024, so an apparent difference may reflect the date gap.' },
+    tip: 'The nearest captures are far from ' + SCHEME.dates.map(d => d.label).join(' or ') + ', so what you see may reflect the date gap.' },
   { key: 'transient_change', label: 'change seen, endpoints match', k: 'T',
-    tip: 'A temporary change occurred between 2018 and 2024, but the land-cover class is the same at both endpoints.' },
+    tip: 'A temporary change occurred between ' + DATE_WORDS + ', but the land-cover class is the same at both endpoints.' },
   //: `where: 'call'` used to pin these two beside the Save button, on the
   //: argument that they qualify the transition read-out and are read with it.
   //: They are back with the other flags (2026-08-31, user): six flags in two
@@ -159,6 +176,9 @@ const FLAGS = [
   { key: 'interesting',   label: 'flag for review',   k: 'R',
     tip: 'Mark an unusual or difficult sample for later discussion.' }
 ];
+//: plotcall.yaml `flags:` picks a subset by id, in the built-in order.
+const FLAGS = Array.isArray(CFG.flags)
+  ? ALL_FLAGS.filter(f => CFG.flags.includes(f.key)) : ALL_FLAGS;
 
 // ── who is labelling ────────────────────────────────────────────────────────
 // The identity is a *roster entry*, not a typed name, and it is part of the
@@ -173,7 +193,8 @@ const ROSTER = (Array.isArray(CFG.experts) ? CFG.experts : [])
   .filter(e => e && e.id)
   .map(e => ({ id: String(e.id), name: String(e.name || e.id) }));
 
-const EXPERT_STORE = 'recover-labels:expert';
+// Per campaign: `e1` in one roster is not `e1` in the next.
+const EXPERT_STORE = 'recover-labels:expert:' + CFG.campaign;
 
 //: Letters NFKD does NOT decompose, because they are letters in their own right
 //: rather than a base plus a combining mark. Without this table a name carrying
@@ -231,8 +252,16 @@ const Expert = {
     }
     try {
       const s = JSON.parse(localStorage.getItem(EXPERT_STORE) || 'null');
-      if (s && s.id) return Expert.set(s.id, s.name);
+      // Off the roster and not a typed-in name (`x-`): this person has been
+      // removed, or the ids changed. Ask, rather than file under a stranger.
+      if (s && s.id && (!ROSTER.length || ROSTER.some(e => e.id === s.id)
+                        || String(s.id).startsWith('x-')))
+        return Expert.set(s.id, s.name);
     } catch (e) { /* private mode, or an older build's plain string */ }
+    // One name is no question, and nobody trying a demo has one to give.
+    // Never on a shared site: a visitor's labels would be filed under that name.
+    if ((CFG.localServer && ROSTER.length === 1) || (CFG.demo && ROSTER.length))
+      return Expert.set(ROSTER[0].id);
     return null;
   }
 };
@@ -324,7 +353,9 @@ const Outbox = {
   //: batch are two rows there and must be two entries here, or one of them is
   //: dropped before it is ever sent.
   key: r => [r.campaign, r.batch_id, r.point_id, r.expert_id || ''].join('\u0000'),
-  add(rec) { Outbox.all()[Outbox.key(rec)] = rec; Outbox._flush(); },
+  // A demo label must never wait here: the queue is shared by every campaign on
+  // this address, and the next one with a backend would send it.
+  add(rec) { if (CFG.demo) return; Outbox.all()[Outbox.key(rec)] = rec; Outbox._flush(); },
   drop(keys) {
     const all = Outbox.all();
     for (const k of keys) delete all[k];
@@ -407,6 +438,81 @@ function esc(s) {
     ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 }
 function $(id) { return document.getElementById(id); }
+
+/** `**bold**`, `*italic*` and `[text](https://…)` from plotcall.yaml `rules:`,
+ *  escaped first so a rule can never inject markup. Links are https only. */
+function inlineMarkdown(text) {
+  return esc(text)
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/\*(.+?)\*/g, '<i>$1</i>')
+    .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,
+             '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+
+// ── class colours from plotcall.yaml ────────────────────────────────────────
+// app.css writes --<css>, --<css>-ink and --<css>-bg by hand for the three
+// built-in classes, in both themes. A YAML class gets the same three derived
+// from its one `colour`: the ink darkened (light theme) or lightened (dark)
+// until it reaches 4.5:1 against the panel, the background a faint tint. A
+// class with no colour and no hand-written rules takes the next palette slot.
+const CLASS_PALETTE = ['#2f9e44', '#f0a30a', '#d6336c', '#1c7ed6', '#7048e8',
+                       '#0ca678', '#e8590c', '#868e96', '#ae3ec9'];
+
+function hexRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function rgbHex(rgb) {
+  return '#' + rgb.map(v => Math.round(Math.max(0, Math.min(255, v)))
+    .toString(16).padStart(2, '0')).join('');
+}
+function mixRgb(a, b, t) { return a.map((v, i) => v + (b[i] - v) * t); }
+function luminance(rgb) {
+  const [r, g, b] = rgb.map(v => {
+    v /= 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(a, b) {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+/** Step `rgb` toward `toward` until it reads at 4.5:1 on `bg`. */
+function readableInk(rgb, bg, toward) {
+  for (let t = 0; t <= 1; t += 0.05) {
+    const c = mixRgb(rgb, toward, t);
+    if (contrast(c, bg) >= 4.5) return c;
+  }
+  return toward;
+}
+
+function classColourCSS(classes) {
+  const white = [255, 255, 255], black = [0, 0, 0], night = [35, 35, 32];  // --surface, dark
+  let slot = 0, light = '', dark = '', on = '';
+  for (const c of classes) {
+    const handWritten = !c.colour && ['nature', 'cropland', 'artificial'].includes(c.css);
+    if (handWritten) continue;
+    const base = hexRgb(c.colour || CLASS_PALETTE[slot++ % CLASS_PALETTE.length]);
+    const v = '--' + c.css;
+    light += v + ':' + rgbHex(base) + ';'
+      + v + '-ink:' + rgbHex(readableInk(base, white, black)) + ';'
+      + v + '-bg:' + rgbHex(mixRgb(base, white, 0.88)) + ';';
+    dark += v + '-ink:' + rgbHex(readableInk(base, night, white)) + ';'
+      + v + '-bg:rgba(' + base.join(',') + ',.16);';
+    on += '.choice.on.' + c.css + '{color:var(' + v + '-ink);background:var(' + v + '-bg)}';
+  }
+  return light ? ':root{' + light + '}html[data-theme="dark"]{' + dark + '}' + on : '';
+}
+
+function applyClassColours() {
+  const css = classColourCSS(CLASSES);
+  if (!css) return;
+  const style = document.createElement('style');
+  style.id = 'class-colours';
+  style.textContent = css;
+  document.head.appendChild(style);
+}
 // `#loading` is two different things wearing one overlay: five dismissible
 // dialogs (batch complete, deferred points, the sync read-out, the help brief)
 // and two GATES that must not be dismissed -- the first-run brief and the
@@ -479,8 +585,6 @@ function isLoadingVisible() {
   const el = $('loading');
   return !!el && el.style.display !== 'none';
 }
-function isChange(a, b) { return a && b && a !== b; }
-function transitionLabel(a, b) { return a + ' -> ' + b; }
 
 // ── who is labelling, and the first run ─────────────────────────────────────
 // The batch's own `instructions` say what this batch is; they say nothing about
@@ -572,15 +676,21 @@ function wireIdentityPicker(onPicked) {
   sel.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
 }
 
+/** The class shortcuts for one date, as key caps. */
+function classKeysHTML(dateIndex) {
+  return CLASSES.map(c => dateIndex ? c.k2 : c.k).filter(Boolean)
+    .map(k => '<kbd>' + esc(k) + '</kbd>').join('') || 'the buttons';
+}
+
 function showIntro(onDone) {
   const classes = CLASSES.map(c =>
-    '<b style="color:var(--' + c.css + ')">' + esc(c.key) + '</b> — ' + esc(c.hint))
+    '<b style="color:var(--' + c.css + ')">' + esc(c.name) + '</b> — ' + esc(c.hint))
     .join('<br>');
-  setLoadingGate('Interpret land cover in 2018 and 2024',
+  setLoadingGate('Interpret land cover in ' + esc(DATE_WORDS),
     '<div class="sub left">'
     + '<p>For each sample, classify the land cover in the <b>yellow 10 m label '
-    + 'square</b> for <b>2018</b> and <b>2024</b>. The two classes form the '
-    + 'transition label.</p>'
+    + 'square</b> for <b>' + SCHEME.dates.map(d => esc(d.label)).join('</b> and <b>')
+    + '</b>.' + (SCHEME.two ? ' The two classes form the transition label.' : '') + '</p>'
     // The rule the ORIGINAL sampling used. It is not a preference: the targets
     // this trains on were defined as majority cover of the 10 m cell, so an
     // interpreter judging the centre point instead is generating labels for a
@@ -589,10 +699,9 @@ function showIntro(onDone) {
     + '<p style="margin-top:8px">Use <b>majority cover within the square</b>. '
     + 'Do not classify the centre coordinate or the wider landscape. The square '
     + 'is one <b>' + LABEL_CELL_M + ' m Sentinel-2 pixel</b> on the satellite '
-    + 'grid, so it may not be centred on the red locator ring. For example, a '
-    + 'mostly grassy square with a roof in one corner is <b>Nature</b>; a square '
-    + 'that is mostly roof is <b>Artificial</b>. Zoom in until the yellow square '
-    + 'is easy to inspect.</p>'
+    + 'grid, so it may not be centred on the red locator ring. A square that is '
+    + 'mostly grass with a roof in one corner is judged on the grass. Zoom in '
+    + 'until the yellow square is easy to inspect.</p>'
     + '<p style="margin-top:8px">The <b>white 100 m square</b> is a scale guide '
     + 'only. The <b>dashed 5 km sampling square</b> provides landscape context; '
     + 'neither is the area you classify.</p>'
@@ -600,19 +709,22 @@ function showIntro(onDone) {
     + '<ol>'
     + '<li>Select your name. Some samples are interpreted independently by two '
     + 'ecologists so agreement can be measured.</li>'
-    + '<li>Turn on <b>Esri Wayback imagery</b>, then press <b>snap to 2018 ⇆ '
-    + '2024</b>. You get the two dates side by side with a draggable divider.</li>'
-    + '<li>Hold <kbd>Space</kbd> to flicker between dates; new buildings and '
-    + 'vegetation clearance often become easier to see.</li>'
-    + '<li><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> set 2018, '
-    + '<kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd> set 2024, then '
+    + (!EVIDENCE.wayback ? '' : SCHEME.two
+        ? '<li>Turn on <b>Esri Wayback imagery</b> to see ' + esc(DATE_WORDS)
+          + ' side by side with a draggable divider.</li>'
+          + '<li>Hold <kbd>Space</kbd> to flicker between dates; new buildings and '
+          + 'vegetation clearance often become easier to see.</li>'
+        : '<li>Turn on <b>Esri Wayback imagery</b> to see the high-resolution '
+          + 'capture nearest to ' + esc(DATE_WORDS) + '.</li>')
+    + '<li>' + SCHEME.dates.map((d, i) => classKeysHTML(i)
+        + ' choose the class for ' + esc(d.label)).join(', ') + ', then '
     + '<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> for how sure you are — '
-    + '<b>all three are required</b>. <kbd>Enter</kbd> saves and moves on, '
+    + '<b>' + (SCHEME.two ? 'all three' : 'both') + ' are required</b>. <kbd>Enter</kbd> saves and moves on, '
     + '<kbd>Backspace</kbd> goes back.</li>'
     + '<li>Use <kbd>1</kbd> when the imagery only weakly supports the '
     + 'interpretation. Low confidence is more useful than an overconfident '
     + 'guess.</li>'
-    + '<li>No usable imagery at one of the dates? Press <kbd>K</kbd> for '
+    + '<li>No usable imagery' + (SCHEME.two ? ' at one of the dates' : '') + '? Press <kbd>K</kbd> for '
     + '<b>cannot interpret</b>. Do not guess — a guessed label is worse than no '
     + 'label.</li>'
     + '</ol>'
@@ -871,7 +983,9 @@ async function loadManifest() {
     const r = await fetch(CFG.manifest, { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
-    S.manifest = j.batches || j;
+    // One folder may hold several campaigns' batches. Showing them all would
+    // file this campaign's classes under another one's name.
+    S.manifest = (j.batches || j).filter(b => !b.campaign || b.campaign === CFG.campaign);
   } catch (e) {
     S.manifest = [];
   }
@@ -981,9 +1095,8 @@ function batchOpeningNote(batch) {
 // ════════════════════════════════════════════════════════════════════════════
 //: Offered when the call is a change, or when `transient_change` says something
 //: happened that the two endpoints cannot express. Strings, not numbers, because
-//: "before 2018" and "unclear" are answers too.
-const CHANGE_YEARS = ['<2018', '2018', '2019', '2020', '2021', '2022', '2023',
-                      '2024', 'unclear'];
+//: "before the first date" and "unclear" are answers too.
+const CHANGE_YEARS = SCHEME.changeYears();
 
 //: Why a point could not be interpreted. A structured answer rather than free
 //: text because the useful read is a *count per cause*: cloud says draw
@@ -992,15 +1105,16 @@ const CHANGE_YEARS = ['<2018', '2018', '2019', '2020', '2021', '2022', '2023',
 //: problem rather than the point. Free text alone cannot be counted.
 const UNINTERP_REASONS = [
   { key: 'cloud',      label: 'cloud or shadow' },
-  { key: 'no_imagery', label: 'no imagery at one date' },
+  { key: 'no_imagery', label: SCHEME.two ? 'no imagery at one date' : 'no imagery near the date' },
   { key: 'resolution', label: 'resolution too coarse' },
-  { key: 'date_gap',   label: 'capture dates too far from targets' },
+  { key: 'date_gap',   label: SCHEME.two ? 'capture dates too far from targets' : 'capture date too far from target' },
   { key: 'artefact',   label: 'image artefact or loading failure' },
   { key: 'other',      label: 'other' }
 ];
 
-let cur = { c2018: null, c2024: null, flags: new Set(), conf: null, year: null,
-            reason: null, reasonText: '' };
+//: The date slots come from SCHEME (`c2018`, `c2024`, …), one per labelled date.
+let cur = Object.assign(SCHEME.blank(), { flags: new Set(), conf: null,
+  year: null, reason: null, reasonText: '' });
 
 //: The class pair that `cannot interpret` cleared, so untoggling gives it back.
 //: `K` sits between `M` and `G` on the keyboard and a mis-key used to wipe a
@@ -1013,15 +1127,29 @@ let stashedCall = null;
 const FORM = { choices: [], flags: [], conf: [], years: [], reasons: [] };
 
 function buildChoices() {
-  for (const year of ['2018', '2024']) {
-    $('ch-' + year).innerHTML = CLASSES.map(c =>
-      '<button class="choice ' + c.css + '" data-year="' + year + '" '
-      + 'aria-pressed="false" data-class="' + c.key + '" title="'
+  $('date-calls').innerHTML = SCHEME.dates.map((d, i) =>
+    '<div class="sec"><div class="lab" role="heading" aria-level="2">Land cover in '
+    + esc(d.label) + ' <span class="kbd-hint">'
+    + (classKeysHTML(i) === 'the buttons' ? '' : classKeysHTML(i)) + '</span></div>'
+    + (d.hint ? '<div class="note-small">' + esc(d.hint) + '</div>' : '')
+    + '<div class="choices" id="ch-' + d.slug + '"></div></div>').join('');
+  SCHEME.dates.forEach((d, i) => {
+    $('ch-' + d.slug).innerHTML = CLASSES.map(c =>
+      '<button class="choice ' + c.css + '" data-year="' + d.slug + '" '
+      + 'aria-pressed="false" data-class="' + esc(c.key) + '" title="'
       + esc(c.hint) + '">'
       + '<span class="sw" style="background:var(--' + c.css + ')"></span>'
-      + esc(c.key) + '<span class="k">' + (year === '2018' ? c.k : c.k2) + '</span>'
+      + esc(c.name) + '<span class="k">' + esc(i ? c.k2 : c.k) + '</span>'
       + '</button>').join('');
-  }
+  });
+  // The shortcut card said A S D = Nature / Cropland / Artificial whatever the
+  // legend was.
+  $('key-classes').innerHTML = SCHEME.dates.map((d, i) => classKeysHTML(i)
+    + ' ' + esc(d.label) + ' = ' + CLASSES.map(c => esc(c.name)).join(' / ')
+    + '<br>').join('');
+  $('key-flicker').style.display = SCHEME.two && EVIDENCE.wayback ? '' : 'none';
+  $('key-flags').innerHTML = FLAGS.map(f => '<kbd>' + f.k + '</kbd> '
+    + esc(f.label)).join(' · ');
   document.querySelectorAll('.choice').forEach(b => {
     b.addEventListener('click', () => pick(b.dataset.year, b.dataset.class));
   });
@@ -1030,60 +1158,17 @@ function buildChoices() {
   // says caps change-F1 -- several readers disagreeing about it silently is the
   // failure this block exists to prevent.
   const crib = $('legend-crib');
-  if (crib) crib.href = CRIBSHEET_URL;
+  if (crib) {
+    crib.href = CRIBSHEET_URL || '#';
+    crib.style.display = CRIBSHEET_URL ? '' : 'none';
+  }
   $('legend-body').innerHTML = CLASSES.map(c =>
     '<div class="cls"><span class="nm"><i style="background:var(--' + c.css
-    + ')"></i><span style="color:var(--' + c.css + '-ink)">' + esc(c.key)
+    + ')"></i><span style="color:var(--' + c.css + '-ink)">' + esc(c.name)
     + '</span></span><span class="hint">' + esc(c.hint) + '</span></div>').join('')
-    + '<div class="rule hard"><span class="ic">⚠</span><div><b>Cropland versus '
-    + 'Nature is the most frequent source of disagreement.</b> The rule is '
-    + '<b>ploughing, not grass</b>: grassland is Cropland only '
-    + 'where it is cleared or sown inside a rotation. Permanent pasture and rough '
-    + 'grazing are <b>Nature</b>. Long fallow and abandoned fields are the hard '
-    + 'cases — make your best interpretation, tick <b>unsure</b>, and say in the notes what '
-    + 'you saw.</div></div>'
-    + '<div class="rule hard"><span class="ic">⛏</span><div><b>Bare ground is '
-    + 'Nature — unless it is being worked.</b> Sand and rock belonging to a mine, '
-    + 'a quarry or a development site are <b>Artificial</b>. This is the single '
-    + 'biggest mistake the current map makes, and one it makes confidently, so '
-    + 'this interpretation is worth the extra look.</div></div>'
-    + '<div class="rule"><span class="ic">▦</span><div>A feature is Artificial for '
-    + '<b>what it is, not what covers it</b>: a grassed car park, a farmyard, a '
-    + 'cemetery and an unsealed road are all Artificial, and a road, railway or '
-    + 'runway counts once it is over <b>3 m</b> wide. Greenhouses, solar farms and '
-    + 'dumps are Artificial too. A park inside a city is coded by its cover, so it '
-    + 'is Nature.</div></div>'
-    + '<div class="rule hard"><span class="ic">◎</span><div>Classify the '
-    + '<b>yellow 10 m label square</b> by majority cover — not the centre '
-    + 'coordinate or the wider landscape. The white 100 m square is a scale '
-    + 'reference only; the dashed 5 km sampling square provides context only.'
-    + '</div></div>'
-    + '<div class="rule"><span class="ic">⏱</span><div>Classify each date independently '
-    + 'from its own evidence. A 2024 square that is obviously built does not make '
-    + 'the 2018 square built — the pair of classifications <i>is</i> the transition.</div></div>'
-    // Logging is NOT one rule, and stating it as one was wrong. B70/B80 of the
-    // typology make a crop plantation Cropland -- oil palm, rubber, coffee,
-    // tea, cocoa, coconut, fruit, olives, vines, short-rotation willow -- while
-    // forest grown for timber is in none of the B classes and falls to Nature
-    // with everything else that is neither farmed nor built. So a felling is
-    // Nature -> Nature or Cropland -> Cropland depending on the stand, and the
-    // conversion BETWEEN the two is the one the campaign is counting.
-    + '<div class="rule hard"><span class="ic">🪓</span><div><b>A felling is '
-    + 'whichever class was growing.</b> Natural forest and timber plantation are '
-    + '<b>Nature</b>; a crop plantation — oil palm, rubber, coffee, tea, cocoa, '
-    + 'coconut, fruit, olives, vines, short-rotation willow — is <b>Cropland</b>. '
-    + 'So clearing either one and leaving it is Nature → Nature or Cropland → '
-    + 'Cropland: the three-class transition cannot carry a clearance on its own, '
-    + 'so classify both dates as you see them and tick <b>change seen, endpoints '
-    + 'match</b>. Natural forest cleared <i>to</i> a crop plantation is '
-    + '<b>Nature → Cropland</b>, and that one is the habitat loss this campaign '
-    + 'exists to count — look at what replaced the trees before you classify the '
-    + 'second date.</div></div>'
-    + '<div class="rule"><span class="ic">📖</span><div>These are the <b>LUCAS</b> '
-    + 'classes as the campaign defines them. <a href="' + esc(CRIBSHEET_URL)
-    + '" target="_blank" rel="noopener">Full definitions, with the worked '
-    + 'cases ↗</a> — worth reading before your first batch and whenever a sample '
-    + 'is difficult to classify.</div></div>';
+    + LEGEND_RULES.map(r =>
+        '<div class="rule"><span class="ic">•</span><div>' + inlineMarkdown(r)
+        + '</div></div>').join('');
 
   // `tone` drives the colour, so the "amber means the label is caveated" rule
   // is a property of the flag rather than of a stylesheet that can drift from
@@ -1125,7 +1210,7 @@ function buildChoices() {
   $('conf').innerHTML = [
     ['1', 'low',    'The imagery barely supports the interpretation.'],
     ['2', 'medium', 'A reasonable reading; another interpreter might differ.'],
-    ['3', 'high',   'Unambiguous at both dates.']
+    ['3', 'high',   SCHEME.two ? 'Unambiguous at both dates.' : 'Unambiguous.']
   ].map(([v, l, t]) =>
     '<button data-conf="' + v + '" aria-pressed="false" title="' + esc(t) + '">'
     + v + ' · ' + l + '</button>').join('');
@@ -1174,13 +1259,13 @@ function toggleFlag(key) {
   // also reversible: the pair is stashed and comes back on untoggle.
   if (key === 'uninterpretable') {
     if (!was) {
-      if (cur.c2018 || cur.c2024) stashedCall = { a: cur.c2018, b: cur.c2024 };
-      cur.c2018 = cur.c2024 = null;
+      if (SCHEME.any(cur)) stashedCall = SCHEME.pick(cur);
+      Object.assign(cur, SCHEME.blank());
       // Both are meaningless on a row that never reaches the training set.
       cur.conf = null;
       cur.year = null;
     } else if (stashedCall) {
-      cur.c2018 = stashedCall.a; cur.c2024 = stashedCall.b;
+      Object.assign(cur, stashedCall);
       stashedCall = null;
       cur.reason = null; cur.reasonText = '';
     }
@@ -1211,7 +1296,7 @@ function setYear(v) { cur.year = (cur.year === v) ? null : v; renderForm(); }
 function saveable() {
   if (cur.flags.has('uninterpretable'))
     return !!cur.reason && (cur.reason !== 'other' || !!cur.reasonText.trim());
-  return !!(cur.c2018 && cur.c2024 && cur.conf);
+  return SCHEME.complete(cur) && !!cur.conf;
 }
 
 function renderForm() {
@@ -1245,8 +1330,8 @@ function renderForm() {
 
   // Only ask about timing where there is a change to time. Asking on a stable
   // point is noise, and an answer given there would be meaningless.
-  const timed = !uninterpretable
-    && (isChange(cur.c2018, cur.c2024) || cur.flags.has('transient_change'));
+  const timed = SCHEME.two && CFG.askChangeYear !== false && !uninterpretable
+    && (SCHEME.changed(cur) || cur.flags.has('transient_change'));
   $('sec-year').style.display = timed ? '' : 'none';
   if (!timed && cur.year) cur.year = null;
 
@@ -1257,16 +1342,17 @@ function renderForm() {
       + (cur.reason ? 'Excluded from model training — reason recorded'
                     : 'Select a reason below, then save')
       + '</span>';
-  } else if (cur.c2018 && cur.c2024) {
-    const chg = isChange(cur.c2018, cur.c2024);
+  } else if (SCHEME.complete(cur)) {
+    const chg = SCHEME.changed(cur);
     out.className = chg ? 'change' : 'stable';
-    out.innerHTML = esc(transitionLabel(cur.c2018, cur.c2024))
-      + '<span class="sub">' + (chg ? 'Change' : 'Stable')
-      + (cur.conf ? '' : ' — now select confidence 1, 2 or 3') + '</span>';
+    out.innerHTML = esc(SCHEME.describe(cur)) + '<span class="sub">'
+      + [SCHEME.two ? (chg ? 'Change' : 'Stable') : '',
+         cur.conf ? '' : 'now select confidence 1, 2 or 3'].filter(Boolean).join(' — ')
+      + '</span>';
   } else {
     out.className = '';
-    out.textContent = cur.c2018 ? 'Now classify 2024'
-                    : (cur.c2024 ? 'Now classify 2018' : 'Select both dates');
+    out.textContent = SCHEME.any(cur) ? 'Now classify ' + SCHEME.missing(cur).label
+                    : (SCHEME.two ? 'Select both dates' : 'Select a class');
   }
   // The reason Save is disabled was `#transition-out`'s to give, and that sits
   // at the top of the panel head while the button is in the foot -- a scroll
@@ -1276,16 +1362,16 @@ function renderForm() {
   save.disabled = !ok;
   save.textContent = ok ? 'Save & next \u23CE'
     : (uninterpretable ? 'Select a reason to save'
-       : (cur.c2018 && cur.c2024 ? 'Set confidence (1/2/3) to save'
-          : (cur.c2018 ? 'Select 2024 to save'
-             : (cur.c2024 ? 'Select 2018 to save' : 'Select both dates to save'))));
+       : SCHEME.complete(cur) ? 'Set confidence (1/2/3) to save'
+       : SCHEME.any(cur) ? 'Select ' + SCHEME.missing(cur).label + ' to save'
+       : SCHEME.two ? 'Select both dates to save' : 'Select a class to save');
   markDraftDirty();
   updateHeadOverflow();   // sec-uninterp changes the form's height
 }
 
 function clearForm() {
-  cur = { c2018: null, c2024: null, flags: new Set(), conf: null, year: null,
-          reason: null, reasonText: '' };
+  cur = Object.assign(SCHEME.blank(), { flags: new Set(), conf: null,
+    year: null, reason: null, reasonText: '' });
   stashedCall = null;
   $('notes').value = '';
   renderForm();
@@ -1293,8 +1379,7 @@ function clearForm() {
 
 function loadForm(rec) {
   cur = {
-    c2018: rec.class_2018 || null,
-    c2024: rec.class_2024 || null,
+    ...SCHEME.fromRecord(rec),
     flags: new Set(rec.flags || []),
     conf: rec.confidence || null,
     year: rec.change_year || null,
@@ -1325,14 +1410,14 @@ const idle = window.requestIdleCallback
 
 function currentDraft() {
   return {
-    c2018: cur.c2018, c2024: cur.c2024, flags: [...cur.flags],
+    ...SCHEME.pick(cur), flags: [...cur.flags],
     conf: cur.conf, year: cur.year, reason: cur.reason,
     reasonText: cur.reasonText, notes: $('notes').value
   };
 }
 
 function draftIsEmpty(d) {
-  return !d.c2018 && !d.c2024 && !d.flags.length && !d.conf && !d.year
+  return !SCHEME.any(d) && !d.flags.length && !d.conf && !d.year
       && !d.reason && !(d.notes || '').trim();
 }
 
@@ -1357,7 +1442,7 @@ function flushDraft() {
 
 function loadDraft(d) {
   cur = {
-    c2018: d.c2018 || null, c2024: d.c2024 || null,
+    ...SCHEME.pick(d),
     flags: new Set(d.flags || []), conf: d.conf || null, year: d.year || null,
     reason: d.reason || null, reasonText: d.reasonText || ''
   };
@@ -1379,10 +1464,7 @@ function saveCurrent(advance) {
     batch_id: S.batch.batch_id,
     point_id: p.id,
     lon: p.lon, lat: p.lat,
-    class_2018: uninterpretable ? '' : cur.c2018,
-    class_2024: uninterpretable ? '' : cur.c2024,
-    transition: uninterpretable ? '' : transitionLabel(cur.c2018, cur.c2024),
-    is_change: uninterpretable ? '' : (isChange(cur.c2018, cur.c2024) ? 1 : 0),
+    ...SCHEME.toRecord(cur, !uninterpretable),
     flags: [...cur.flags],
     confidence: uninterpretable ? '' : (cur.conf || ''),
     change_year: uninterpretable ? '' : (cur.year || ''),
@@ -1474,7 +1556,7 @@ function toast(html, ms) {
   return el;
 }
 function toastSaved(rec) {
-  const what = rec.transition || 'cannot interpret';
+  const what = SCHEME.said(rec) || 'cannot interpret';
   const el = toast('Saved · <b>' + esc(what) + '</b> '
     + '<button id="toast-undo" title="Return to that sample with the answer '
     + 'reloaded (Backspace)">⌫ Undo</button>');
@@ -1674,9 +1756,9 @@ function noteCalibration(point, rec) {
 /** One point's call against its reference. */
 function calibrationRow(point, rec) {
   return { id: point.id, i: S.points.indexOf(point),
-           said: rec.transition || '(cannot interpret)',
+           said: SCHEME.said(rec) || '(cannot interpret)',
            reference: point.reference,
-           hit: rec.transition === point.reference,
+           hit: SCHEME.said(rec) === point.reference,
            confidence: rec.confidence, notes: rec.notes || '' };
 }
 
@@ -1898,9 +1980,7 @@ function nextBatchEntry() {
   const here = S.batch && S.batch.batch_id;
   return S.manifest.find(b => {
     if (b.batch_id === here) return false;
-    const a = b.assigned || {};
-    const mine = (a[id] || 0) > 0 || (b.assigned_to && String(b.assigned_to) === id);
-    return mine && !batchLooksDone(b);
+    return batchIsMine(b, id) && !batchLooksDone(b);
   }) || null;
 }
 
@@ -2093,7 +2173,7 @@ function dotClass(p, i) {
 
 function dotTitle(p) {
   const rec = S.labels[p.id];
-  if (rec) return p.id + ' — ' + (rec.transition || 'cannot interpret');
+  if (rec) return p.id + ' — ' + (SCHEME.said(rec) || 'cannot interpret');
   if (S.drafts[p.id]) return p.id + ' — deferred, partly completed';
   if (S.others[p.id])
     return p.id + ' — held by '
@@ -2297,7 +2377,8 @@ function batchShapeHTML() {
   const { change, stable, unusable } = batchShape();
   if (!(change + stable + unusable)) return '';
   return '<div style="font-size:12px;color:var(--muted);margin:6px 0">'
-    + '<b>' + change + '</b> change · <b>' + stable + '</b> stable'
+    + (SCHEME.two ? '<b>' + change + '</b> change · <b>' + stable + '</b> stable'
+                  : '<b>' + stable + '</b> classified')
     + (unusable ? ' · <b>' + unusable + '</b> unusable' : '') + '</div>';
 }
 
@@ -2367,6 +2448,11 @@ const BASES = {
 // year is how "when did this happen" gets answered at full map scale, and the
 // 88 px filmstrip cannot do that.
 for (const y of EOX_YEARS) BASES['s2c' + y] = EOX(y);
+//: `basemap: true` layers from plotcall.yaml: a national orthophoto, say.
+const USER_BASEMAPS = (CFG.layers || []).filter(l => l.basemap);
+for (const l of USER_BASEMAPS)
+  BASES[l.key] = { tiles: [tileUrl(l)], maxzoom: l.maxZoom || 19,
+                   attribution: esc(l.attribution || l.name) };
 const LABEL_TILES = ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'];
 
 // TWO insertion anchors, because one was not enough and the failure was a
@@ -2845,9 +2931,13 @@ function initLayerControls() {
   const eox = $('base-eox');
   if (eox) eox.innerHTML = EOX_YEARS.map(y =>
     '<option value="s2c' + y + '">' + y
-    + (y === 2018 ? ' — the 2018 endpoint' : y === 2024 ? ' — the 2024 endpoint'
+    + (SCHEME.dates.some(d => d.year === y) ? ' — a label date'
        : y === EOX_PARTIAL_YEAR ? ' — partial coverage' : '')
     + '</option>').join('');
+
+  if (USER_BASEMAPS.length) $('base-user').innerHTML = USER_BASEMAPS.map(l =>
+    '<option value="' + l.key + '">' + esc(l.name) + '</option>').join('');
+  $('base-user').hidden = !USER_BASEMAPS.length;
 
   $('base-select').addEventListener('change', e => {
     const v = e.target.value;
@@ -2913,8 +3003,8 @@ const WB_LAYER  = 'wayback-layer';
 
 //: The two dates the label is about. Mid-year, because a release or a capture
 //: is a point in time and "2018" as a target should not favour January.
-const WB_TARGET_A = '2018-07-01';
-const WB_TARGET_B = '2024-07-01';
+const WB_TARGET_A = SCHEME.first.date;
+const WB_TARGET_B = SCHEME.last.date;
 
 //: Past this the difference between the two pictures could be the gap rather
 //: than the change, which is exactly what the `imagery date gap` flag records.
@@ -2959,7 +3049,8 @@ function wbDateWords(m) {
 function wbCaptureNote(side) {
   const m = side === 'a' ? wb.metaA : wb.metaB;
   const r = side === 'a' ? wb.releases[wb.idx] : wb.releases[wbCmp.idxB];
-  if (!wb.on || !r) return '';
+  // Side B is picked in advance but only seen while the swipe is on.
+  if (!wb.on || !r || (side === 'b' && !wbCmp.on)) return '';
   const rel = 'release ' + r.date;
   if (!m) return rel;
   // The record has to carry WHICH of the three it was, because an interpreter
@@ -3495,10 +3586,11 @@ function initWayback() {
     return '<div style="margin-top:5px;color:var(--warn)">'
       + bad.map(g => g.side + ' is ' + Math.abs(g.gap).toFixed(1)
                    + ' yr from ' + g.targetYear).join('; ')
-      + ' — the difference could be the gap rather than the change. '
-      + '<button id="wb-flag-gap" style="border:none;'
+      + (SCHEME.two ? ' — the difference could be the gap rather than the change. '
+                    : ' — the ground may have changed since. ')
+      + (!FLAGS.some(f => f.key === 'imagery_gap') ? '</div>' : '<button id="wb-flag-gap" style="border:none;'
       + 'background:var(--warnbg);border-radius:999px;padding:2px 10px;cursor:pointer;'
-      + 'font-size:10.5px;font-weight:450;color:var(--warn)">flag it</button></div>';
+      + 'font-size:10.5px;font-weight:450;color:var(--warn)">flag it</button></div>');
   }
 
   /** Per side: the date actually on screen (capture where known, release
@@ -3782,7 +3874,7 @@ function initWayback() {
   async function wbSnapToTargets() {
     if (!wb.loaded) { const ok = await ensureLoaded(); if (!ok) return; }
     wbCmp.everSet = true;
-    if (!cmpBox.checked) { cmpBox.checked = true; cmpBox.dispatchEvent(new Event('change')); }
+    if (SCHEME.two && !cmpBox.checked) { cmpBox.checked = true; cmpBox.dispatchEvent(new Event('change')); }
     wbPickTargets();
     wbSnapRefine();
   }
@@ -3948,6 +4040,13 @@ function syncState(state, detail) {
   updateSyncPill();
 }
 
+//: A Code.gs from before configurable dates writes a fixed column list, answers
+//: `ok: true`, and throws `class_2020` away -- and this app then deletes its own
+//: copy because the sheet said it had it. So it is asked first.
+const OLD_BACKEND = 'The Google Sheet script is an older version that would drop '
+  + 'the answers for ' + DATE_WORDS + '. Paste the current apps_script/Code.gs into '
+  + 'the Sheet and deploy a new version. Your labels are kept in this browser until then.';
+
 /** Ask the deployment whether it is there, before claiming to be connected. */
 async function syncPing() {
   if (!CFG.sheetUrl) { SYNC.reachable = false; syncState('local'); return false; }
@@ -3957,6 +4056,11 @@ async function syncPing() {
     SYNC.reachable = !!(body && body.ok);
     if (!SYNC.reachable) {
       syncState('rejected', body && body.error ? String(body.error) : 'not ok');
+      return false;
+    }
+    SYNC.columnsOk = SCHEME.legacyColumns() || body.dynamic_columns === true;
+    if (!SYNC.columnsOk) {
+      syncState('rejected', OLD_BACKEND);
       return false;
     }
     syncState(Outbox.size() ? 'saved' : 'accepted');
@@ -3978,7 +4082,9 @@ function queueSync() {
   // script lock. Batch end and the sync button both flush immediately.
   syncTimer = setTimeout(syncNow, SYNC_DEBOUNCE_MS);
   // ...unless enough has piled up that holding it is the bigger risk.
-  if (Outbox.size() >= SYNC_FLUSH_ROWS) { clearTimeout(syncTimer); syncNow(); }
+  // The local server has no lock to spare, and somebody may stop it, or open the
+  // CSV, straight after the last label.
+  if (CFG.localServer || Outbox.size() >= SYNC_FLUSH_ROWS) { clearTimeout(syncTimer); syncNow(); }
 }
 
 const SYNC_DEBOUNCE_MS = 10000;
@@ -4048,6 +4154,15 @@ async function syncNow() {
   if (S.syncing) return;
   const groups = Outbox.groups();
   if (!groups.length) { syncState('accepted'); return; }
+  if (!SCHEME.legacyColumns() && !SYNC.columnsOk && !(await syncPing())) {
+    if (SYNC.state === 'offline') {
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(syncNow, syncBackoff);
+      syncBackoff = Math.min(syncBackoff * 2, 60000);
+    }
+    return;
+  }
+  if (S.syncing) return;             // another call got here during the ping
 
   S.syncing = true;
   syncState('sending');
@@ -4116,6 +4231,8 @@ function explainSync() {
     ? '<code style="word-break:break-all">' + esc(CFG.sheetUrl) + '</code>'
     : '<i>Not configured — use Export to download labels.</i>';
   setLoading('Sync status', '<div class="sub left">'
+    + (CFG.labelsFile ? '<p><b>Your labels are in:</b> <code style="word-break:break-all">'
+        + esc(CFG.labelsFile) + '</code></p>' : '')
     + '<p><b>Status:</b> ' + esc(SYNC.state)
     + (SYNC.reachable === null ? ' (the deployment has not been asked yet)'
        : SYNC.reachable ? ' (the deployment answered)'
@@ -4287,7 +4404,7 @@ window.addEventListener('focus', pullOnFocus);
  *  answering, because pulling the ground out from under a half-made call is
  *  worse than showing one redundant point. */
 function advanceIfSettled() {
-  if (cur.c2018 || cur.c2024 || cur.flags.size || cur.conf) return;
+  if (SCHEME.any(cur) || cur.flags.size || cur.conf) return;
   if (!S.points[S.i] || outstanding(S.points[S.i])) return;
   // Move on, but never announce: this fires from a background pull, and an
   // end-of-batch overlay arriving unbidden over somebody who is working is
@@ -4313,11 +4430,7 @@ function renderOthers(point) {
 //: Mirrors COLS in apps_script/Code.gs, minus `received_at` (which only the
 //: sheet knows). A hand export has to be readable by label_rounds.py exactly as
 //: the sheet export is, so `expert_id` is in it.
-const EXPORT_COLS = ['campaign', 'batch_id', 'point_id', 'lon', 'lat',
-  'class_2018', 'class_2024', 'transition', 'is_change', 'flags', 'confidence',
-  'change_year', 'notes', 'calibration', 'reference', 'channel', 'rank', 'score',
-  'expert_id', 'labeller', 'labelled_at', 'seconds_on_point',
-  'uninterpretable_reason', 'imagery_a', 'imagery_b', 'app_version'];
+const EXPORT_COLS = SCHEME.columns();
 
 function toCSV(records, cols) {
   cols = cols || EXPORT_COLS;
@@ -4342,13 +4455,13 @@ function toCSV(records, cols) {
 //
 // A labels file is identifiable without guessing: it carries answer columns
 // that no batch file has.
-const LABEL_MARKER_COLS = ['class_2018', 'class_2024', 'transition'];
+const isAnswerColumn = c => c === 'transition' || c.startsWith('class_');
 
 function looksLikeLabels(rows) {
   if (!rows.length) return false;
   const keys = new Set(Object.keys(rows[0]));
   return keys.has('point_id') && keys.has('labelled_at')
-      && LABEL_MARKER_COLS.some(c => keys.has(c));
+      && [...keys].some(isAnswerColumn);
 }
 
 /** One exported CSV row back into the record shape `saveCurrent` writes.
@@ -4606,6 +4719,9 @@ async function eeServiceTokenOnce() {
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const body = await res.json().catch(() => null);
   if (!body || !body.access_token) {
+    // plotcall.py says what to run; a published site without a service account
+    // is simply not set up for it, which is no error.
+    if (CFG.localServer && body && body.error) throw new Error(body.error);
     if (!body || body.configured === false || body.ok === true) return null;
     throw new Error(String(body.error || 'the deployment returned no token'));
   }
@@ -4674,7 +4790,10 @@ async function eeConnectService(opts) {
       String(err && err.message || err));
     // 'service' and a deliberate press are the two cases that asked to be told
     // on screen as well.
-    if (manual || eeMode() === 'service') {
+    if (CFG.localServer) {
+      EE_STEPS.length = 0;
+      eeNote('Earth Engine is not connected: ' + esc(String(err && err.message || err)));
+    } else if (manual || eeMode() === 'service') {
       const label = EE_STEPS.length ? EE_STEPS[EE_STEPS.length - 1].label
                                     : 'campaign account';
       eeStep(label, 'bad', String(err && err.message || err));
@@ -4719,7 +4838,8 @@ function eeOnConnected(mode) {
   $('ee-layers').style.display = '';
   const btn = $('ee-signin');
   if (mode === 'service') {
-    btn.textContent = 'connected \u2713 — campaign account';
+    btn.textContent = CFG.localServer ? 'connected \u2713'
+      : 'connected \u2713 — campaign account';
     btn.title = 'Connected on the deployment\u2019s own Earth Engine account, '
       + 'so you did not have to sign in. Press to use your own Google account '
       + 'instead.';
@@ -4732,17 +4852,20 @@ function eeOnConnected(mode) {
     eeSave('connected', '1');
   }
   if (mode === 'service')
-    eeNote('Connected to the campaign’s Earth Engine account. Interpret the '
+    eeNote((CFG.localServer ? 'Connected with this computer’s Earth Engine login. '
+      : 'Connected to the campaign’s Earth Engine account. ') + 'Interpret the '
       + 'imagery first, then use the reference layers below as supporting '
       + 'evidence; each product has its own dates, resolution and errors.');
   renderEELegend();
   eeShowLayer();
+  // A batch with nothing baked has had no evidence to show until now.
+  if (S.points[S.i] && !evSchema()) renderEvidence(S.points[S.i]);
   prefetchChips();
   // The strip's note was written before the account came up and says the
   // photographs are still loading. Nothing else redraws it until the next
   // point, so it sat there contradicting a connected app.
   const p = S.points[S.i];
-  if (p) renderChips(p);
+  if (p && EVIDENCE.chips) renderChips(p);
 }
 
 
@@ -4913,6 +5036,40 @@ function rampLegend(stops, lo, hi, unit) {
     + (unit ? ' ' + esc(unit) : '') + '</span></div>';
 }
 
+//: One layer per label date inside [from, to], plus their difference when there
+//: are two. A date the product does not cover gets no button, rather than one
+//: that draws nothing.
+function datedLayers(opts) {
+  const years = [...new Set(SCHEME.dates.map(d => d.year))]
+    .filter(y => y >= opts.from && y <= opts.to);
+  const common = { map: opts.map, res: '10 m', cover: opts.cover };
+  const out = years.map(y => Object.assign({
+    key: opts.key + String(y).slice(2), label: opts.label + ' ' + y, end: y,
+    build: p => ({ image: opts.image(y, eeBox(p)), vis: opts.vis }),
+    legend: () => swatchLegend(opts.classes),
+    decode: v => (opts.classes[v] || [])[0] }, common));
+  if (years.length === 2) out.push(Object.assign({
+    key: opts.key + 'chg', label: opts.short + ' ' + years[0] + ' ≠ ' + years[1],
+    end: years[1],
+    build: p => {
+      const box = eeBox(p);
+      return { image: opts.image(years[0], box).neq(opts.image(years[1], box)).selfMask(),
+               vis: { palette: ['#ff2d55'] } };
+    },
+    legend: () => swatchLegend([['the two years disagree', '#ff2d55']]),
+    decode: v => v ? 'the two years disagree' : 'the two years agree' }, common));
+  return out;
+}
+//: The two years a difference layer compares, pulled inside what it covers.
+function clampYears(lo, hi) {
+  return [SCHEME.first.year, SCHEME.last.year].map(y => Math.max(lo, Math.min(hi, y)));
+}
+const THIS_YEAR = new Date().getFullYear();
+//: Hansen's `lossyear` window: the label's own years on to the end of the
+//: vintage, or everything when there is no window to be inside.
+const HANSEN_FROM = SCHEME.two ? Math.max(1, Math.min(24, SCHEME.first.year - 2000)) : 1;
+const OB_YEARS = clampYears(2016, 2023);
+
 //: `end` is the last year the dataset can answer for, and it is displayed. The
 //: rule this establishes: nothing goes on screen without one.
 const EE_PRESETS = {
@@ -4920,55 +5077,27 @@ const EE_PRESETS = {
     name: 'land cover',
     ask: 'What is here, and did the class change?',
     layers: [
-      { key: 'dw18', label: 'Dynamic World 2018', end: 2018, res: '10 m',
-        cover: 'global, 2015–present',
-        build: p => ({ image: dwMode(2018, eeBox(p)),
-                       vis: { min: 0, max: 8, palette: DW_PALETTE } }),
-        legend: () => swatchLegend(DW_CLASSES) },
-      { key: 'dw24', label: 'Dynamic World 2024', end: 2024, res: '10 m',
-        cover: 'global, 2015–present',
-        build: p => ({ image: dwMode(2024, eeBox(p)),
-                       vis: { min: 0, max: 8, palette: DW_PALETTE } }),
-        legend: () => swatchLegend(DW_CLASSES) },
-      { key: 'dwchg', label: 'Dynamic World 2018 ≠ 2024', end: 2024, res: '10 m',
-        cover: 'global, 2015–present',
-        build: p => {
-          const box = eeBox(p);
-          const chg = dwMode(2018, box).neq(dwMode(2024, box));
-          return { image: chg.selfMask(), vis: { palette: ['#ff2d55'] } };
-        },
-        legend: () => swatchLegend([['the two years disagree', '#ff2d55']]) },
-      { key: 'wc', label: 'ESA WorldCover 2021 (v200)', end: 2021, res: '10 m',
+      ...datedLayers({ map: 'dynamic_world', key: 'dw', label: 'Dynamic World',
+        short: 'Dynamic World', from: 2016, to: THIS_YEAR,
+        cover: 'global, 2015–present', image: dwMode, classes: DW_CLASSES,
+        vis: { min: 0, max: 8, palette: DW_PALETTE } }),
+      { key: 'wc', map: 'worldcover', label: 'ESA WorldCover 2021 (v200)', end: 2021, res: '10 m',
         cover: 'global, 2020 & 2021 only',
         build: p => ({
           image: ee.ImageCollection('ESA/WorldCover/v200').first()
                    .select('Map').clip(eeBox(p)),
           vis: { min: 10, max: 100,
                  palette: WC_CLASSES.map(c => c[2]) } }),
-        legend: () => swatchLegend(WC_CLASSES.map(c => [c[1], c[2]])) },
+        legend: () => swatchLegend(WC_CLASSES.map(c => [c[1], c[2]])),
+        decode: v => (WC_CLASSES.find(c => c[0] === v) || [])[1] },
       // The one annual 10 m product that can answer for BOTH ends of the
       // question. Dynamic World is annual but has no Cropland class as such;
       // WorldCover has one and stops in 2021. The collection now runs to 2025
       // -- it stopped at 2023 when this app was written, which is exactly the
       // vintage trap the end-year rule exists to catch, in the other direction.
-      { key: 'esri18', label: 'ESRI annual land cover 2018', end: 2018,
-        res: '10 m', cover: 'global, 2017–2025',
-        build: p => ({ image: esriLc(2018, eeBox(p)),
-                       vis: ESRI_VIS }),
-        legend: () => swatchLegend(ESRI_CLASSES) },
-      { key: 'esri24', label: 'ESRI annual land cover 2024', end: 2024,
-        res: '10 m', cover: 'global, 2017–2025',
-        build: p => ({ image: esriLc(2024, eeBox(p)),
-                       vis: ESRI_VIS }),
-        legend: () => swatchLegend(ESRI_CLASSES) },
-      { key: 'esrichg', label: 'ESRI 2018 ≠ 2024', end: 2024, res: '10 m',
-        cover: 'global, 2017–2025',
-        build: p => {
-          const box = eeBox(p);
-          return { image: esriLc(2018, box).neq(esriLc(2024, box)).selfMask(),
-                   vis: { palette: ['#ff2d55'] } };
-        },
-        legend: () => swatchLegend([['the two years disagree', '#ff2d55']]) }
+      ...datedLayers({ map: 'esri_landcover', key: 'esri', label: 'ESRI annual land cover',
+        short: 'ESRI', from: 2017, to: 2025, cover: 'global, 2017–2025',
+        image: esriLc, classes: ESRI_CLASSES, vis: ESRI_VIS })
     ]
   },
   forest: {
@@ -4977,28 +5106,28 @@ const EE_PRESETS = {
     layers: [
       // The 2025 v1_13 vintage: `lossyear` runs to 25, which is the first
       // vintage that can see the far end of the label window at all.
-      { key: 'hansen', label: 'Hansen loss year', end: 2025, res: '30 m',
+      { key: 'hansen', map: 'forest', label: 'Hansen loss year', end: 2025, res: '30 m',
         cover: 'global, 2001–2025',
         build: p => {
           const ly = ee.Image(HANSEN_ASSET).select('lossyear').clip(eeBox(p));
-          // 18..25 is the window the label is about plus the vintage's tail;
-          // older loss is context, not signal.
-          return { image: ly.updateMask(ly.gte(18)),
-                   vis: { min: 18, max: 25,
+          return { image: ly.updateMask(ly.gte(HANSEN_FROM)),
+                   vis: { min: HANSEN_FROM, max: 25,
                           palette: ['#fef0d9', '#fdbb84', '#e34a33'] } };
         },
-        legend: () => rampLegend(['#fef0d9', '#fdbb84', '#e34a33'], 2018, 2025) },
+        legend: () => rampLegend(['#fef0d9', '#fdbb84', '#e34a33'], 2000 + HANSEN_FROM, 2025),
+        decode: v => 'cleared in ' + (2000 + Math.round(v)) },
       // A 10 m forest/non-forest baseline for 2020, built for the EU
       // deforestation regulation and independent of Hansen's tree-cover
       // threshold: it excludes agricultural plantations, which is the one
       // distinction Hansen cannot make and which lands squarely on this
       // legend's Cropland / Nature line.
-      { key: 'gfc2020', label: 'JRC forest cover 2020 (V3)', end: 2020,
+      { key: 'gfc2020', map: 'forest', label: 'JRC forest cover 2020 (V3)', end: 2020,
         res: '10 m', cover: 'global, 2020 only',
         build: p => ({
           image: ee.Image('JRC/GFC2020/V3').select('Map').clip(eeBox(p)),
           vis: { min: 0, max: 1, palette: ['#00000000', '#4d9221'] } }),
-        legend: () => swatchLegend([['forest in 2020, EUDR definition', '#4d9221']]) }
+        legend: () => swatchLegend([['forest in 2020, EUDR definition', '#4d9221']]),
+        decode: v => v ? 'forest in 2020 (EUDR definition)' : 'not forest' }
     ]
   },
   built: {
@@ -5009,38 +5138,43 @@ const EE_PRESETS = {
       // is labelled with the years it actually covers and is no longer the
       // headline. The Dynamic World built-probability difference is on the
       // right window and is the one to reach for.
-      { key: 'dwbuilt', label: 'Dynamic World built probability, 2024 − 2018',
-        end: 2024, res: '10 m', cover: 'global, 2015–present',
+      { key: 'dwbuilt', map: 'dynamic_world', twoDates: true, compares: [SCHEME.first.year, SCHEME.last.year], from: 2016,
+        label: 'Dynamic World built probability, ' + SCHEME.last.year + ' − ' + SCHEME.first.year,
+        end: SCHEME.last.year, res: '10 m', cover: 'global, 2015–present',
         build: p => {
           const box = eeBox(p);
-          const d = dwBuiltProb(2024, box).subtract(dwBuiltProb(2018, box));
+          const d = dwBuiltProb(SCHEME.last.year, box)
+            .subtract(dwBuiltProb(SCHEME.first.year, box));
           return { image: d.updateMask(d.abs().gt(0.15)),
                    vis: { min: -0.6, max: 0.6,
                           palette: ['#2166ac', '#f7f7f7', '#b2182b'] } };
         },
         legend: () => rampLegend(['#2166ac', '#f7f7f7', '#b2182b'],
-                                 'less built', 'more built') },
+                                 'less built', 'more built'),
+        decode: v => signed(v, 3, 'built probability') },
       // 4 m, annual, and it answers the question this legend's Artificial
       // class actually asks -- "is there a building" -- rather than "is the
       // surface impervious". Regional, and the whole point of `cover` is that
       // an empty overlay outside the footprint reads as outside coverage
       // rather than as no buildings.
-      { key: 'obtemporal', label: 'Open Buildings presence, 2023 − 2018',
-        end: 2023, res: '4 m',
+      { key: 'obtemporal', compares: OB_YEARS, from: 2016, map: 'built', twoDates: true,
+        label: 'Open Buildings presence, ' + OB_YEARS[1] + ' − ' + OB_YEARS[0],
+        end: OB_YEARS[1], res: '4 m',
         cover: 'Africa, S & SE Asia, Latin America & Caribbean ONLY — blank elsewhere means outside coverage, not "no buildings"',
         build: p => {
           const box = eeBox(p);
           const at = y => ee.ImageCollection('GOOGLE/Research/open-buildings-temporal/v1')
             .filterBounds(box).filter(ee.Filter.calendarRange(y, y, 'year'))
             .select('building_presence').mosaic().clip(box);
-          const d = at(2023).subtract(at(2018));
+          const d = at(OB_YEARS[1]).subtract(at(OB_YEARS[0]));
           return { image: d.updateMask(d.abs().gt(0.2)),
                    vis: { min: -1, max: 1,
                           palette: ['#2166ac', '#f7f7f7', '#b2182b'] } };
         },
         legend: () => rampLegend(['#2166ac', '#f7f7f7', '#b2182b'],
-                                 'building gone', 'building new') },
-      { key: 'ghsl', label: 'GHSL built surface, 2020 − 2015', end: 2020,
+                                 'building gone', 'building new'),
+        decode: v => signed(v, 3, 'building presence') },
+      { key: 'ghsl', map: 'built', twoDates: true, label: 'GHSL built surface, 2020 − 2015', end: 2020,
         res: '100 m',
         cover: 'global, 1975–2030 in 5-year epochs — but only to 2020 observed; 2025 and 2030 are extrapolated and are not used here',
         build: p => {
@@ -5056,7 +5190,8 @@ const EE_PRESETS = {
                           palette: ['#2166ac', '#f7f7f7', '#b2182b'] } };
         },
         legend: () => rampLegend(['#2166ac', '#f7f7f7', '#b2182b'],
-                                 '−2000', '+2000', 'm² / 100 m cell') }
+                                 '−2000', '+2000', 'm² / 100 m cell'),
+        decode: v => signed(v, 0, 'm² per 100 m cell') }
     ]
   },
   terrain: {
@@ -5067,18 +5202,19 @@ const EE_PRESETS = {
       // error — the misread rate falls with slope and rises 3.1x on WorldCover
       // bare. Both layers are here because both halves of that sentence are
       // worth seeing.
-      { key: 'bare', label: 'WorldCover bare / sparse', end: 2021, res: '10 m',
+      { key: 'bare', map: 'terrain_water', label: 'WorldCover bare / sparse', end: 2021, res: '10 m',
         cover: 'global, 2021',
         build: p => {
           const wc = ee.ImageCollection('ESA/WorldCover/v200').first()
             .select('Map').clip(eeBox(p));
           return { image: wc.eq(60).selfMask(), vis: { palette: ['#b4b4b4'] } };
         },
-        legend: () => swatchLegend([['bare / sparse vegetation', '#b4b4b4']]) },
+        legend: () => swatchLegend([['bare / sparse vegetation', '#b4b4b4']]),
+        decode: v => v ? 'bare / sparse' : 'not bare' },
       // GLO30 proper is deprecated in favour of this, and the batch builder was
       // already on it -- the overlay and the baked `slope_deg` were reading two
       // different assets.
-      { key: 'slope', label: 'Copernicus DEM slope', end: 2021, res: '30 m',
+      { key: 'slope', map: 'terrain_water', label: 'Copernicus DEM slope', end: 2021, res: '30 m',
         cover: 'global, 2019–2021 acquisition',
         build: p => {
           const box = eeBox(p);
@@ -5089,8 +5225,9 @@ const EE_PRESETS = {
                           palette: ['#ffffcc', '#a1dab4', '#41b6c4', '#225ea8'] } };
         },
         legend: () => rampLegend(['#ffffcc', '#a1dab4', '#41b6c4', '#225ea8'],
-                                 0, 35, '°') },
-      { key: 'water', label: 'JRC surface-water occurrence', end: 2021,
+                                 0, 35, '°'),
+        decode: v => v.toFixed(1) + '°' },
+      { key: 'water', map: 'terrain_water', label: 'JRC surface-water occurrence', end: 2021,
         res: '30 m', cover: 'global, 1984–2021',
         build: p => {
           const occ = ee.Image('JRC/GSW1_4/GlobalSurfaceWater')
@@ -5100,7 +5237,8 @@ const EE_PRESETS = {
                           palette: ['#d0e8f2', '#3b8ede', '#08306b'] } };
         },
         legend: () => rampLegend(['#d0e8f2', '#3b8ede', '#08306b'], '5%', '100%',
-                                 'of months') }
+                                 'of months'),
+        decode: v => v.toFixed(0) + '% of months with water' }
     ]
   }
 };
@@ -5108,8 +5246,24 @@ const EE_PRESETS = {
 //: Pinned once, and quoted in the layer label. The v1_11 vintage stopped at 23.
 const HANSEN_ASSET = 'UMD/hansen/global_forest_change_2025_v1_13';
 
+// Only the maps this campaign chose, and no difference layer without two years
+// to compare.
+for (const [group, preset] of Object.entries(EE_PRESETS)) {
+  preset.layers = preset.layers.filter(l => EVIDENCE.maps.includes(l.map)
+    && !(l.twoDates && SCHEME.first.year === SCHEME.last.year)
+    // ...nor one whose product has only one of the two, or starts later.
+    && !(l.compares && (l.compares[0] === l.compares[1] || l.compares[0] < l.from)));
+  if (!preset.layers.length) delete EE_PRESETS[group];
+}
+const USER_LAYERS = (CFG.layers || []).filter(l => !l.basemap).map(userLayerSpec);
+
+/** Does this campaign use Earth Engine for anything at all? */
+const USES_EE = !!(EVIDENCE.maps.length || EVIDENCE.spectral || EVIDENCE.chips
+  || EVIDENCE.series !== 'off' || USER_LAYERS.some(l => l.build));
+
 /** Every layer, flattened, so lookups by key stay simple. */
 const EE_LAYERS = {};
+for (const l of USER_LAYERS) EE_LAYERS[l.key] = l;
 for (const [group, preset] of Object.entries(EE_PRESETS))
   for (const l of preset.layers) EE_LAYERS[l.key] = Object.assign({ group }, l);
 
@@ -5389,7 +5543,11 @@ function eeShowLayer(point) {
   const spec = EE_LAYERS[key];
   const p = point || S.points[S.i];
   if (!spec || !p || !map) return;
-  if (!EE.ready) { eeNote('Sign in first — the overlays need Earth Engine.'); return; }
+  if (spec.source) { showBrowserLayer(spec); return; }
+  if (!EE.ready) {
+    eeLayerNote('<b>' + esc(spec.label) + '</b> comes from Earth Engine. Connect it below to see this layer.');
+    return;
+  }
   if (eeActive.forPoint === p.id && map.getLayer(eeLayerId())) return;
   const gen = ++eeActive.gen;
   eeLayerNote('<span class="ld">…</span> Preparing ' + esc(spec.label)
@@ -5429,21 +5587,43 @@ function eeShowLayer(point) {
   });
 }
 
+/** A layer the browser draws itself. It covers the whole map, so it is added
+ *  once and left alone as the point changes. */
+function showBrowserLayer(spec) {
+  if (map.getLayer(eeLayerId())) return;
+  const gen = ++eeActive.gen;
+  Promise.resolve(spec.prepare ? spec.prepare() : null).then(() => {
+    if (gen !== eeActive.gen || eeActive.key !== spec.key) return;
+    eeClearLayer();
+    map.addSource(eeLayerId(), spec.source());
+    map.addLayer({ id: eeLayerId(), type: 'raster', source: eeLayerId(),
+      paint: { 'raster-opacity': $('ee-opacity').value / 100 } }, ANCHOR_OVERLAY);
+    eeActive.layerId = eeLayerId();
+    eeLayerNote('');
+  }).catch(err => {
+    if (gen === eeActive.gen) eeLayerNote('<b>' + esc(spec.label) + '</b> could not be drawn: '
+      + esc(String(err && err.message || err)));
+  });
+}
+
 /** Provenance and legend for the active layer. Nothing goes on screen without
  *  its end year: a 2021 dataset asked a 2024 question answers 2021. */
 function renderEELegend() {
   const el = $('ee-legend');
   if (!el) return;
   const spec = EE_LAYERS[eeActive.key];
-  if (!spec) { el.innerHTML = ''; el.style.display = 'none'; return; }
+  $('ee-op-row').style.display = spec ? '' : 'none';
+  if (!spec) {
+    el.innerHTML = ''; el.style.display = 'none'; eeLayerNote(''); return;
+  }
   el.style.display = '';
   el.innerHTML = '<div class="ee-prov"><b>' + esc(spec.label) + '</b><br>'
-    + 'ends <b>' + spec.end + '</b> · ' + esc(spec.res) + ' · '
-    + esc(spec.cover) + '</div>'
+    + (spec.end ? 'ends <b>' + spec.end + '</b> · ' : '')
+    + [spec.res, spec.cover].filter(Boolean).map(esc).join(' · ') + '</div>'
     + spec.legend()
-    + (spec.end < 2024
-       ? '<div class="ee-stale">This cannot see the far end of the label '
-         + 'window. Absence here is not evidence of stability after '
+    + (spec.end && spec.end < SCHEME.last.year
+       ? '<div class="ee-stale">This stops before ' + esc(SCHEME.last.label)
+         + '. Absence here is not evidence of stability after '
          + spec.end + '.</div>'
        : '');
 }
@@ -5519,6 +5699,14 @@ function eeTileError(e) {
 
   const err = e.error || {};
   const spec = EE_LAYERS[eeActive.key];
+  if (spec && spec.source) {          // not Earth Engine: no roles to advise on
+    eeLayerNote('<b>' + esc(spec.label) + '</b>: some of this layer did not load'
+      + (err.status ? ' (HTTP ' + esc(String(err.status)) + ')' : '')
+      + (err.message ? '<br><i>' + esc(err.message) + '</i>' : '')
+      + '<br>If it stays empty, check the address, and that its server allows other '
+      + 'websites to read it (CORS). Do not read a gap as "nothing here".');
+    return;
+  }
   let why = '';
   try {                                   // EE answers {"error":{"message":…}}
     const b = JSON.parse(err.body);
@@ -5630,33 +5818,9 @@ function eeOnPointChange(p) {
 // ════════════════════════════════════════════════════════════════════════════
 
 const INSP = { on: false, gen: 0, at: null };
+const INSP_YEARS = [...new Set(SCHEME.dates.map(d => Math.max(2017, d.year)))];
 
-/** The overlays whose pixel value is a CODE. A raw `4` under a palette is not a
- *  reading; "crops" is. Keyed by layer because the codes are the layer's, and
- *  because `esriLc` remaps its own before they are ever painted. */
-const INSP_CODES = {
-  dw18:    v => (DW_CLASSES[v] || [])[0],
-  dw24:    v => (DW_CLASSES[v] || [])[0],
-  dwchg:   v => v ? 'the two years disagree' : 'the two years agree',
-  wc:      v => (WC_CLASSES.find(c => c[0] === v) || [])[1],
-  bare:    v => v ? 'bare / sparse' : 'not bare',
-  esri18:  v => (ESRI_CLASSES[v] || [])[0],
-  esri24:  v => (ESRI_CLASSES[v] || [])[0],
-  esrichg: v => v ? 'the two years disagree' : 'the two years agree',
-  gfc2020: v => v ? 'forest in 2020 (EUDR definition)' : 'not forest'
-};
-
-/** ...and the ones whose value is a quantity. Units, because a bare `1732` off
- *  GHSL is unreadable and `+1732 m² per 100 m cell` is the whole point. */
 const signed = (v, d, unit) => (v > 0 ? '+' : '') + v.toFixed(d) + ' ' + unit;
-const INSP_UNITS = {
-  hansen:     v => 'cleared in ' + (2000 + Math.round(v)),
-  slope:      v => v.toFixed(1) + '°',
-  water:      v => v.toFixed(0) + '% of months with water',
-  ghsl:       v => signed(v, 0, 'm² per 100 m cell'),
-  dwbuilt:    v => signed(v, 3, 'built probability'),
-  obtemporal: v => signed(v, 3, 'building presence')
-};
 
 function inspMarker(lngLat) {
   if (!map || !map.getStyle) return;
@@ -5700,7 +5864,7 @@ function inspBindClear() {
  *  server-side because the band count is not known here. */
 function inspOverlayDict(lat, lon) {
   const spec = EE_LAYERS[eeActive.key];
-  if (!spec) return null;
+  if (!spec || !spec.build) return null;
   const p = S.points[S.i];
   // The layer's own build, but boxed on the CLICK: every one of them clips to
   // `eeBox`, and a box centred on the point can simply not contain the pixel
@@ -5733,7 +5897,8 @@ function inspQuery(lngLat) {
     return;
   }
   const gen = ++INSP.gen;
-  const spec = EE_LAYERS[eeActive.key];
+  const active = EE_LAYERS[eeActive.key];
+  const spec = active && active.build ? active : null;
   out.innerHTML = inspHead(lat, lon)
     + '<div class="insp-wait"><span class="ld">…</span> reading the pixel</div>';
   inspBindClear();
@@ -5747,7 +5912,7 @@ function inspQuery(lngLat) {
     const keys = SPEC_BANDS.map(b => b.key);
     const year = y => s2Chip({ lat, lon }, y, box, CHIP_SCENE_CAP)
       .rename(keys.map(k => 'y' + y + '_' + k));
-    dict = ee.Dictionary(ee.Image.cat([year(2018), year(2024)]).reduceRegion({
+    dict = ee.Dictionary(ee.Image.cat(INSP_YEARS.map(year)).reduceRegion({
       reducer: ee.Reducer.first(), geometry: pt, scale: 10 }));
     const ov = inspOverlayDict(lat, lon);
     if (ov) dict = dict.combine(ov, false);
@@ -5787,13 +5952,15 @@ function inspSeasonNote(lat) {
  *  disagree with itself. */
 function inspS2Table(d) {
   const got = k => (d[k] == null ? null : Number(d[k]));
+  const [y0, y1] = INSP_YEARS;
+  const two = y1 !== undefined;
   const rows = SPEC_BANDS.map(b => ({
     name: b.name, key: b.key,
-    a: got('y2018_' + b.key), c: got('y2024_' + b.key)
+    a: got('y' + y0 + '_' + b.key), c: two ? got('y' + y1 + '_' + b.key) : null
   }));
   if (!rows.some(r => r.a != null || r.c != null))
     return '<div class="insp-none">No cloud-free growing-season composite at '
-         + 'this pixel, in either year.</div>';
+         + 'this pixel for ' + INSP_YEARS.join(' or ') + '.</div>';
   // S2 SR is scaled by 10000, exactly as the baked timeline stores it.
   const ref = v => v == null ? '<td class="na">—</td>'
                              : '<td>' + (v / 10000).toFixed(3) + '</td>';
@@ -5807,14 +5974,14 @@ function inspS2Table(d) {
     const a = nd(p && p.a, q && q.a), c = nd(p && p.c, q && q.c);
     const f = v => v == null ? '<td class="na">—</td>'
                              : '<td>' + v.toFixed(3) + '</td>';
-    return '<tr class="idx"><td>' + esc(name) + '</td>' + f(a) + f(c)
-      + ((a == null || c == null) ? '<td class="na">—</td>'
-         : '<td>' + signed(c - a, 3, '').trim() + '</td>') + '</tr>';
+    return '<tr class="idx"><td>' + esc(name) + '</td>' + f(a)
+      + (!two ? '' : f(c) + ((a == null || c == null) ? '<td class="na">—</td>'
+         : '<td>' + signed(c - a, 3, '').trim() + '</td>')) + '</tr>';
   }).join('');
-  return '<table class="insp"><thead><tr><th>band</th><th>2018</th>'
-    + '<th>2024</th><th>Δ</th></tr></thead><tbody>'
-    + rows.map(r => '<tr><td>' + esc(r.name) + '</td>' + ref(r.a) + ref(r.c)
-                  + dref(r.a, r.c) + '</tr>').join('')
+  return '<table class="insp"><thead><tr><th>band</th><th>' + y0
+    + '</th>' + (two ? '<th>' + y1 + '</th><th>Δ</th>' : '') + '</tr></thead><tbody>'
+    + rows.map(r => '<tr><td>' + esc(r.name) + '</td>' + ref(r.a)
+                  + (two ? ref(r.c) + dref(r.a, r.c) : '') + '</tr>').join('')
     + idx + '</tbody></table>';
 }
 
@@ -5837,7 +6004,7 @@ function inspOverlayHTML(spec, d) {
     // answer lands: switching layers mid-read does not bump `INSP.gen`, and a
     // Dynamic World code decoded against WorldCover's table is a wrong reading
     // that looks like a right one.
-    const dec = INSP_CODES[spec.key] || INSP_UNITS[spec.key];
+    const dec = spec.decode;
     body = said.map(k => {
       const v = Number(d[k]);
       const say = dec ? dec(v) : null;
@@ -5848,7 +6015,7 @@ function inspOverlayHTML(spec, d) {
     }).join(', ');
   }
   return '<div class="insp-ov"><span class="ovl">' + esc(spec.label)
-    + '</span> <span style="color:var(--muted)">· ends ' + spec.end + ' · '
+    + '</span> <span style="color:var(--muted)">· ' + (spec.end ? 'ends ' + spec.end + ' · ' : '')
     + esc(spec.res) + '</span><br>' + body + '</div>';
 }
 
@@ -5873,21 +6040,24 @@ function initEE() {
     // only mean "try again". Everywhere else it means "my own Google account"
     // -- including once the campaign account is already connected, which is
     // the only reason it is left enabled there.
-    if (eeMode() === 'service' && !EE.ready)
+    if ((eeMode() === 'service' || (CFG.localServer && eeMode() === 'auto')) && !EE.ready)
       return eeConnectService({ manual: true });
     eeSignIn();
   });
 
   // The preset buttons, built from EE_PRESETS so the panel cannot drift from
   // the layer table.
-  $('ee-presets').innerHTML = Object.entries(EE_PRESETS).map(([g, preset]) =>
+  const buttons = layers => layers.map(l =>
+    '<button class="ee-layer" data-ee="' + esc(l.key) + '" title="'
+    + esc([l.label, l.end && 'ends ' + l.end, l.res, l.cover].filter(Boolean).join(', '))
+    + '">' + esc(l.label)
+    + (l.end ? ' <span class="yr">→' + l.end + '</span>' : '') + '</button>').join('');
+  $('ee-presets').innerHTML = Object.values(EE_PRESETS).map(preset =>
     '<div class="ee-group"><div class="ee-ask" title="' + esc(preset.ask) + '">'
-    + esc(preset.name) + '</div>'
-    + preset.layers.map(l =>
-        '<button class="ee-layer" data-ee="' + esc(l.key) + '" title="'
-        + esc(l.label + ' — ends ' + l.end + ', ' + l.res + ', ' + l.cover)
-        + '">' + esc(l.label) + ' <span class="yr">→' + l.end + '</span></button>')
-      .join('') + '</div>').join('');
+    + esc(preset.name) + '</div>' + buttons(preset.layers) + '</div>').join('');
+  $('user-layers').innerHTML = USER_LAYERS.length
+    ? '<div class="ee-group"><div class="ee-ask">campaign layers</div>'
+      + buttons(USER_LAYERS) + '</div>' : '';
   document.querySelectorAll('[data-ee]').forEach(b =>
     b.addEventListener('click', () => eeSelectLayer(b.dataset.ee)));
 
@@ -5948,8 +6118,10 @@ function initEE() {
   // Nothing is asked of the labeller and nothing waits for a click: a service
   // account needs no gesture, so the layers are simply there. A deployment
   // without one is left exactly where it was, with the button below.
-  if (eeMode() === 'off') {
+  if (eeMode() === 'off' || !USES_EE) {
     $('ee-signin').style.display = 'none';
+    $('ee-setup-wrap').style.display = 'none';
+    if (!USES_EE) { $('ee-note').style.display = 'none'; return; }
     eeNote('Earth Engine is switched off for this deployment. Everything but '
       + 'the live imagery chips works without it.');
     return;
@@ -6034,7 +6206,7 @@ function evClassColor(dataset, value) {
 // then is it built, then is it farmed or felled, then is this one of the two
 // known traps.
 const EV_GROUPS = [
-  { id: 'state',   label: 'What is here',     re: /^(dw_(2018|2024)|wc_|esri_|glc)/ },
+  { id: 'state',   label: 'What is here',     re: /^(dw_\d{4}|wc_|esri_|glc)/ },
   { id: 'built',   label: 'Built',            re: /(built|ghsl|building)/ },
   { id: 'veg',     label: 'Farmed or felled', re: /(crop|tree|hansen|forest|dist)/ },
   { id: 'terrain', label: 'Terrain & water',  re: /(slope|bare|water|elev)/ }
@@ -6150,7 +6322,7 @@ function evLineHTML(group, vals) {
     ? (head.pair_label || head.seq_label || head.label) : head.label;
   const ends = group.map(r => r.end);
   const last = Math.max(...ends);
-  const stale = last < 2024;
+  const stale = last < SCHEME.last.year;
   const yr = y => "'" + String(y).slice(2);
   const span = group.length === 1 ? yr(head.end)
     : (head.seq ? yr(ends[0]) + '…' + yr(ends[ends.length - 1])
@@ -6225,10 +6397,14 @@ let evSeries = 'ndvi';
 let evSelYear = null;
 let evChartModel = null;
 
-function evTimeline(p) { return (p && p.evidence && p.evidence.t) || null; }
+function evTimeline(p) {
+  return (p && p.evidence && p.evidence.t) || liveTimeline(p);
+}
+/** The baked years, or this campaign's own when nothing was baked and Earth
+ *  Engine can answer live. */
 function evYears() {
   const sc = evSchema();
-  return (sc && sc.timeline && sc.timeline.years) || [];
+  return (sc && sc.timeline && sc.timeline.years) || (EE.ready ? LIVE_YEARS : []);
 }
 
 // ── the dense series ────────────────────────────────────────────────────────
@@ -6254,7 +6430,7 @@ function evYears() {
 //: Keyed by `chipScope(p)`, not by point id -- same collision, same reason as
 //: the chip cache: `p0000` exists in every batch. See chipScope().
 const denseCache = new Map();     // scope -> {t: [ms], ndvi/ndmi/nbr: [...]}
-let denseOn = true;
+let denseOn = EVIDENCE.series === 'dense';
 let denseState = 'off';           // off | loading | ready | error | offline
 
 //: Bumped when the recipe in `build_batch_dense.py` changes. An unknown version
@@ -6397,7 +6573,9 @@ function denseFor(p) {
 /** The setting is sticky across points; the data is not. Left on, the next
  *  point fetches its own series rather than silently showing nothing. */
 function ensureDense(p) {
-  if (!denseOn || !p) { denseNote(denseOn ? denseState : 'off'); return; }
+  if (EVIDENCE.series === 'off' || !denseOn || !p) {
+    denseNote(denseOn ? denseState : 'off'); return;
+  }
   if (denseCache.has(chipScope(p))) {
     denseNote('ready', denseCache.get(chipScope(p)).t.length + ' clear observations');
     return;
@@ -6445,8 +6623,9 @@ function renderEvidenceChart(p) {
   const dense = denseFor(p);
   const vals = series.filter(v => v !== null && isFinite(v));
   if (!vals.length && !dense) {
-    el.innerHTML = '<div class="ev-none">No cloud-free growing-season composite '
-      + 'is available for this 10 m label square.</div>';
+    el.innerHTML = '<div class="ev-none">' + liveTimelineNote(p,
+      'No cloud-free growing-season composite is available for this 10 m label '
+      + 'square.') + '</div>';
     return;
   }
 
@@ -6473,8 +6652,8 @@ function renderEvidenceChart(p) {
        + '" text-anchor="middle">' + ("'" + String(yr).slice(2)) + '</text>';
   });
   // The two dates the label is about, marked. Everything on this chart is in
-  // service of a 2018 -> 2024 call and the eye should not have to count ticks.
-  for (const [yr] of [[2018, '18'], [2024, '24']]) {
+  // service of that call and the eye should not have to count ticks.
+  for (const { year: yr } of SCHEME.dates) {
     if (yr < y0 || yr > y1) continue;
     g += '<line class="ev-target" x1="' + x(yr).toFixed(1) + '" y1="' + mt
        + '" x2="' + x(yr).toFixed(1) + '" y2="' + (mt + ih) + '"/>';
@@ -6679,7 +6858,8 @@ function renderSpectral() {
     })
   })).filter(r => r.vals.some(v => v != null));
   if (!rows.length) {
-    el.innerHTML = '<div class="ev-none">No cloud-free spectra here.</div>';
+    el.innerHTML = '<div class="ev-none">'
+      + liveTimelineNote(p, 'No cloud-free spectra here.') + '</div>';
     if (leg) leg.innerHTML = '';
     return;
   }
@@ -6699,7 +6879,7 @@ function renderSpectral() {
        + '<text class="band-lbl" x="' + bx.toFixed(1) + '" y="' + (mt + ih + 10)
        + '">' + b.key + '</text>';
   });
-  const n = rows.length;
+  const n = years.length;        // not rows: live years arrive out of order
   rows.forEach(r => {
     if (SPEC_HIDE.has(r.yr)) return;
     const col = specYearColor(r.i, n);
@@ -6734,26 +6914,39 @@ function renderSpectral() {
   }
 }
 
+//: Whether anything goes in the evidence section of the panel at all.
+const USES_EVIDENCE = EVIDENCE.spectral || EVIDENCE.series !== 'off'
+  || EVIDENCE.chips || EVIDENCE.maps.length > 0;
+
 // ── the whole evidence block ────────────────────────────────────────────────
 function renderEvidence(p) {
   const sec = $('sec-evidence');
   if (!sec) return;
-  const has = !!(p && p.evidence);
-  const on = has || !!evSchema();
-  sec.style.display = on ? '' : 'none';
+  const baked = !!(p && p.evidence) || !!evSchema();
+  const on = USES_EVIDENCE && (baked || EE.ready);
+  const charts = EVIDENCE.spectral || EVIDENCE.series !== 'off'
+    || (EVIDENCE.maps.length > 0 && baked);
+  // An unbaked batch used to hide this section with nothing to say why.
+  $('ev-off').style.display =
+    (charts || EVIDENCE.chips) && !on && CFG.evidence && eeMode() !== 'off' ? '' : 'none';
+  sec.style.display = on && charts ? '' : 'none';
+  $('ev-mod-spectral').style.display = EVIDENCE.spectral ? '' : 'none';
+  $('ev-mod-series').style.display = EVIDENCE.series === 'off' ? 'none' : '';
+  $('ev-values-fold').style.display = EVIDENCE.maps.length && baked ? '' : 'none';
   // The chip controls sit on top of the imagery. A batch with no evidence in it
   // has no filmstrip, so it does not get the controls for one either.
-  $('ev-film').style.display = (on && evYears().length) ? '' : 'none';
+  $('ev-film').style.display = (EVIDENCE.chips && on && evYears().length) ? '' : 'none';
   if (!on) return;
   evSelYear = null;
   // The dense series first, so its request — a static sidecar, or one Earth
   // Engine call — is in flight while the rest of the panel paints. Everything
   // below is synchronous and reads baked numbers.
   ensureDense(p);
+  if (EVIDENCE.spectral || EVIDENCE.series !== 'off') ensureLiveTimeline(p);
   renderSpectral();
   renderEvidenceChart(p);
   renderEvidenceValues(p);
-  renderChips(p);
+  if (EVIDENCE.chips) renderChips(p);
   const v = $('ev-version');
   if (v) {
     const ver = S.batch && S.batch.evidence_version;
@@ -6778,7 +6971,7 @@ function buildEvidenceControls() {
     + '<button id="ev-dense-btn" class="dense" title="Show every usable '
     + 'Sentinel-2 observation in the 10 m label square. Within-year cycles can '
     + 'help separate cultivated fields from permanent pasture or rough grazing.'
-    + '">all observations</button>';
+    + '"' + (EVIDENCE.series === 'dense' ? '' : ' hidden') + '>all observations</button>';
   el.querySelectorAll('button[data-series]').forEach(b =>
     b.addEventListener('click', () => {
       evSeries = b.dataset.series;
@@ -7264,7 +7457,7 @@ function renderChips(p) {
   // then neither path paints over it: the sprite skips the cell and the live
   // path does not spend a request on it. Only when there IS a timeline to
   // read; with no baked evidence the app knows nothing and must not guess.
-  const known = !!(t && t.bands);
+  const known = !!(t && t.bands) && !t.live;
   strip.innerHTML = years.map((y, i) => {
     const col = evVisColor(p, t, i);
     const none = known && !col;
@@ -7392,8 +7585,8 @@ function liveChips(p, years, gen, why) {
   // connections. They used to be *awaited* first, which meant the other seven
   // did not start until both of them had fully arrived -- a guaranteed second
   // wave, and the largest self-inflicted part of the wait.
-  const order = years.filter(y => y === 2018 || y === 2024)
-    .concat(years.filter(y => y !== 2018 && y !== 2024));
+  const isDate = y => SCHEME.dates.some(d => d.year === y);
+  const order = years.filter(isDate).concat(years.filter(y => !isDate(y)));
   loadChips(p, order, gen);
 }
 
@@ -8155,7 +8348,7 @@ function warmPush(url, kind) {
 
 function prefetchChips() {
   const years = evYears();
-  if (!years.length) return;
+  if (!EVIDENCE.chips || !years.length) return;
   const baked = !!chipBake();
   if (!baked && !EE.ready) return;
 
@@ -8240,6 +8433,7 @@ function keyOwnedByControl() {
 // dates differ somewhere, the flicker tells you where.
 let flickerSaved = null;
 function flickerOn() {
+  if (!SCHEME.two || !EVIDENCE.wayback) return;
   // Pressing space and having nothing happen reads as a broken key. If the
   // swipe is not up yet, this is a request for it.
   if (!wbCmp.on) {
@@ -8302,10 +8496,10 @@ function initKeys() {
     if ((e.key === 'Enter' || e.key === ' ') && keyOwnedByControl()) return;
     const k = e.key.toLowerCase();
     const c18 = CLASSES.find(c => c.k.toLowerCase() === k);
-    const c24 = CLASSES.find(c => c.k2.toLowerCase() === k);
+    const c24 = SCHEME.two && CLASSES.find(c => c.k2.toLowerCase() === k);
     const fl  = FLAGS.find(f => f.k.toLowerCase() === k);
-    if (c18)                       { e.preventDefault(); pick('2018', c18.key); }
-    else if (c24)                  { e.preventDefault(); pick('2024', c24.key); }
+    if (c18)                       { e.preventDefault(); pick(SCHEME.first.slug, c18.key); }
+    else if (c24)                  { e.preventDefault(); pick(SCHEME.last.slug, c24.key); }
     else if (fl)                   { e.preventDefault(); toggleFlag(fl.key); }
     else if ('123'.includes(k))    { e.preventDefault(); setConf(Number(k)); }
     else if (e.key === 'Enter')    { e.preventDefault(); saveCurrent(); }
@@ -8331,11 +8525,20 @@ function setCard(id, open) {
   body.style.display = open ? '' : 'none';
   head.querySelector('.caret').textContent = open ? '▾' : '▸';
   head.setAttribute('aria-expanded', open ? 'true' : 'false');
+  markControlsOpen();
   try { localStorage.setItem('recover-labels:card:' + id, open ? '1' : '0'); }
   catch (e) { /* private mode */ }
 }
 
+/** The filmstrip makes room for the Map controls only while a card is open. */
+function markControlsOpen() {
+  document.body.classList.toggle('controls-open',
+    [...document.querySelectorAll('[data-toggle]')]
+      .some(h => $(h.dataset.toggle).style.display !== 'none'));
+}
+
 function initChrome() {
+  markControlsOpen();
   document.querySelectorAll('[data-toggle]').forEach(h => {
     const id = h.dataset.toggle;
     const saved = localStorage.getItem('recover-labels:card:' + id);
@@ -8584,7 +8787,7 @@ function initDrop() {
       const text = await f.text();
       // A labels export RESTORES; anything else is a batch and REPLACES. The
       // two files look similar and mean opposite things, so the branch is on
-      // the content, not on what the user meant -- see LABEL_MARKER_COLS.
+      // the content, not on what the user meant -- see isAnswerColumn.
       const trimmed = text.trim();
       const rows = trimmed.startsWith('{') || trimmed.startsWith('[')
         ? null : parseCSV(trimmed);
@@ -8602,15 +8805,20 @@ function initDrop() {
  *  the batch that has unfinished points assigned to THIS expert; otherwise show
  *  a picker with their assignments listed first.
  */
+/** Is there work here for this person? A batch assigned to nobody in particular
+ *  is for everybody: that is what the setup page makes unless told to share. */
+function batchIsMine(b, id) {
+  const a = b.assigned || {};
+  if (!Object.keys(a).length && !b.assigned_to) return true;
+  return (a[id] || 0) > 0 || String(b.assigned_to || '') === id;
+}
+
 function pickEntryBatch() {
   const id = Expert.id();
   if (!id || !S.manifest.length) return S.manifest[0] || null;
   // The manifest carries per-batch assignment counts written by
   // build_label_batches.py, so this needs no batch file downloaded.
-  const mine = S.manifest.filter(b => {
-    const a = b.assigned || {};
-    return (a[id] || 0) > 0 || (b.assigned_to && String(b.assigned_to) === id);
-  });
+  const mine = S.manifest.filter(b => batchIsMine(b, id));
   const unfinished = mine.find(b => !batchLooksDone(b));
   return unfinished || mine[0] || null;
 }
@@ -8635,13 +8843,13 @@ function showBatchPicker(reason) {
   const id = Expert.id();
   const row = b => {
     const n = (b.assigned && b.assigned[id]) || 0;
-    const mine = n > 0 || (b.assigned_to && String(b.assigned_to) === id);
+    const mine = batchIsMine(b, id);
     return '<button class="pick' + (mine ? '' : ' dim')
       + '" data-act="batch" data-arg="' + esc(b.file) + '">'
       + '<b>' + esc(b.batch_id || b.file) + '</b>'
       + (b.n ? ' · ' + b.n + ' samples' : '')
       + (b.channel ? ' · ' + esc(b.channel) : '')
-      + (mine ? ' · <span style="color:var(--accent)">' + n + ' assigned to you</span>'
+      + (mine ? ' · <span style="color:var(--accent)">' + (n ? n + ' assigned to you' : 'for everyone') + '</span>'
               : ' · not assigned to you')
       + '</button>';
   };
@@ -8662,6 +8870,27 @@ async function openBatchFile(file) {
 }
 
 async function boot() {
+  // A plotcall.yaml that is present but wrong stops here, before a single
+  // label can be made on a legend nobody configured. See js/settings.js.
+  const cfgErrors = window.LABEL_APP_CONFIG_ERRORS || [];
+  if (cfgErrors.length) {
+    setLoadingGate('The campaign configuration has errors',
+      '<div class="sub left"><p>Fix these in <code>plotcall.yaml</code> and '
+      + 'reload. Nothing has been labelled or sent.</p><ul>'
+      + cfgErrors.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>');
+    return;
+  }
+  if (CFG.title) document.title = CFG.title;
+  const h1 = document.querySelector('header h1, h1');
+  if (h1 && (CFG.heading || CFG.title)) h1.textContent = CFG.heading || CFG.title;
+  applyClassColours();
+  if (CFG.demo) {
+    $('demo-note').style.display = '';
+    document.body.classList.add('demo');
+  }
+  if (CFG.localServer || CFG.demo) $('setup-link').style.display = '';
+  $('c-wayback').style.display = EVIDENCE.wayback ? '' : 'none';
+  $('c-ee').style.display = USES_EE || USER_LAYERS.length ? '' : 'none';
   buildChoices();
   initChrome();
   initLoadingActions();
@@ -8697,7 +8926,7 @@ async function boot() {
   // The README calls the swipe "the instrument" and it stalled on first use each
   // session while a global release index came down. Warm it while nobody is
   // waiting.
-  idle(() => { if (wb.warm) wb.warm(); });
+  if (EVIDENCE.wayback) idle(() => { if (wb.warm) wb.warm(); });
 }
 
 setLoading('Starting…', 'Loading the basemap.');

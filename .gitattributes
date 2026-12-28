@@ -1,0 +1,6 @@
+# Every text file is LF in the repository and in the working tree. Eleven
+# files once picked up mixed CRLF from an editor and showed as a 3,000-line
+# diff with no content change.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
