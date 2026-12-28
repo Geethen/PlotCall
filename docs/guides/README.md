@@ -6,6 +6,7 @@ Short, step-by-step guides for setting up PlotCall. They are listed in the order
 | --- | --- |
 | [Run PlotCall on your own computer](run-locally.md) | You want to try the app before setting up anything online |
 | [Configuring PlotCall](../configuration.md) | You want your own classes, dates, evidence or map layers |
+| [Improve a map with your corrections](improve-a-map.md) | You have a classified map and want better training data |
 | [Prepare your points from R or Earth Engine](prepare-points.md) | You have sample points and need to turn them into batches |
 | [Set up the Google Sheet backend](google-sheet-backend.md) | Several people label at once and answers must be collected in one place |
 | [Earth Engine without labeller sign-in](gee-service-account.md) | Labellers should see Earth Engine imagery without a Google popup |

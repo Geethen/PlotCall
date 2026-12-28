@@ -1,0 +1,266 @@
+/* The layer-controls card, ported from app/app.css so it looks and behaves like the deployed one:
+   #ctrl-right and the legend box (295-326), .controls-head/.card/.hdr (330-363), the checkbox and master
+   switch (366-407), .note/select/button (408-428), the Wayback swipe (433-478, labels at top-left,
+   section AL13.6), the Earth Engine presets and legends (827-847, 873-875), .spin (1054-1062), the
+   capture-date read-out (1104). The tokens (--glass-2, --line ...) are label.css's, which is app.css's.
+   Every rule that was GLOBAL in app.css (`input[type=checkbox]`, `.row`, `details > summary`) is scoped to
+   #ctrl-right: the labeller's own panels use their own. Change it in app.css first. */
+  /* THE PANEL WIDTHS, one definition for the whole app, each a share of the window: `--lpanel-w` is the left
+     panel's (ui/control-panel.css `.cp`), `--rpanel-w` the label panel's (label.css `.lp`), `--ctrl-w` the Map
+     controls card's. Everything placed off a panel (the drawing toolbar, the year and swipe pills, the EE
+     legend) reads these, so it moves with them. At 1600 px and wider they are the old fixed 360 / 380 / 300;
+     below that they shrink with the window (a 1366 px laptop: 307 / 324 / 256) down to floors that still hold
+     the label panel's three class buttons in a row. The COMPACT block below tightens the type and padding on
+     the same small screens, so a narrower panel is not a taller one. */
+  :root { --lpanel-w: clamp(260px, 22.5vw, 360px); --rpanel-w: clamp(268px, 23.75vw, 380px);
+          --ctrl-w: clamp(228px, 18.75vw, 300px); }
+  #labeller-layers { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+  #labeller-layers > * { pointer-events: auto; }
+  /* ── control stack over the map ─────────────────────────────────────── */
+  #ctrl-right {
+    position: absolute; top: 16px; right: calc(var(--rpanel-w) + 36px);
+    z-index: 3;
+    display: flex; flex-direction: column; gap: 0; align-items: stretch;
+    width: var(--ctrl-w);
+    max-height: calc(100% - 32px); overflow-y: auto; overflow-x: hidden;
+    padding: 0 0 12px; scroll-padding-top: 72px;
+    background: var(--glass-2);
+    backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-edge); border-radius: 42px;
+    box-shadow: var(--shadow);
+  }
+  /* ── layer legend: a separate glass box left of the controls stack ──────── */
+  #ee-legend-box {
+    position: absolute; z-index: 3; bottom: 16px;
+    right: calc(var(--rpanel-w) + 36px + var(--ctrl-w) + 12px);
+    width: 240px; max-height: calc(100% - 32px); overflow-y: auto;
+    padding: 12px 16px 14px 18px; box-sizing: border-box;
+    background: var(--glass-2);
+    backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-edge); border-radius: 24px;
+    box-shadow: var(--shadow);
+  }
+  #ee-legend-box .lg-head { display: flex; align-items: center; gap: 8px;
+    font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+  #ee-legend-box .lg-head span { flex: 1; }
+  #ee-legend-close { border: none; background: var(--control); color: var(--muted);
+    border-radius: 999px; width: 24px; height: 24px; line-height: 1; padding: 0;
+    font-size: 16px; cursor: pointer; box-shadow: none; }
+  #ee-legend-close:hover { background: var(--control-hover); }
+  #ee-legend-box #ee-legend { display: block; }
+
+  /* Header stays pinned so scrolled cards pass underneath rather than clipping
+     at the rounded top corner; --surface provides an opaque background so
+     passing cards do not show through --glass-2 in either theme. */
+  #ctrl-right .controls-head {
+    position: sticky; top: 0; z-index: 2; background: var(--surface);
+    flex: 0 0 auto; min-height: 72px; padding: 16px 20px 12px 24px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  #ctrl-right .controls-head .title {
+    font-size: 22px; line-height: 1.2; font-weight: 600; letter-spacing: -.015em;
+  }
+  #ctrl-right .card {
+    background: transparent; border: none; border-top: 1px solid var(--line);
+    border-radius: 0; padding: 12px 20px 14px 24px; font-size: 13.5px;
+    box-shadow: none; width: 100%; flex-shrink: 0;
+  }
+  #ctrl-right #btn-cards {
+    margin-left: auto; border: 1px solid var(--line-strong); background: var(--control);
+    border-radius: 999px; padding: 6px 11px; font-size: 12.5px; font-weight: 500;
+    color: var(--muted); cursor: pointer; box-shadow: none; flex-shrink: 0;
+  }
+  #ctrl-right #btn-cards:hover { background: var(--control-hover); }
+
+  #ctrl-right .card > .hdr { font-weight: 500; display: flex; align-items: center; gap: 8px;
+                 min-height: 31px; margin-bottom: 3px; cursor: pointer; user-select: none;
+                 /* a <button>, so the UA styling comes back off */
+                 width: 100%; border: none; background: none; padding: 0;
+                 font-family: inherit; font-size: 15.5px; color: inherit;
+                 text-align: left; }
+  #ctrl-right .card > .hdr .caret { margin-left: auto; color: var(--muted); font-size: 12px; }
+  /* Reference, not instrument: Earth Engine is optional by design and the
+     shortcut list is read once. Recessive so the eye lands on the two cards
+     that are actually used per point. */
+  /* Still quieter than an open card -- one step of alpha and no shadow --
+     but a surface, which `--glass-sunk` on bare imagery is not. */
+  #ctrl-right .card.aux { background: transparent; box-shadow: none; }
+  #ctrl-right .card.aux > .hdr { color: var(--muted); font-weight: 450; }
+  /* The type scale went up; the control stack must not, because what it sits
+     on is the imagery being labelled. Tighter leading buys back the px. */
+  #ctrl-right .card label { display: flex; align-items: center; gap: 9px; cursor: pointer;
+                padding: 2px 0; line-height: 1.3; }
+  /* The one control the OS drew rather than this file, which made it the one
+     saturated blue on a panel whose whole character is a muted neutral -- and
+     the one thing that ignored the dark theme. A flat `--faint` box with the
+     panel colour as the tick reads correctly both ways round. */
+  #ctrl-right input[type=checkbox] {
+    appearance: none; -webkit-appearance: none;
+    width: 20px; height: 20px; flex: 0 0 auto; margin: 0;
+    border: 1px solid var(--line-strong); border-radius: 5px;
+    background: var(--control); cursor: pointer;
+    display: grid; place-items: center;
+  }
+  #ctrl-right input[type=checkbox]:checked { background: var(--faint); border-color: transparent; }
+  #ctrl-right input[type=checkbox]:checked::after {
+    content: ''; width: 5px; height: 10px; margin-top: -2px;
+    border-right: 2px solid var(--surface); border-bottom: 2px solid var(--surface);
+    transform: rotate(45deg);
+  }
+  #ctrl-right input[type=checkbox]:disabled { cursor: default; opacity: .45; }
+  /* The switch that brings the app's own instrument to life, which read as an
+     ordinary checkbox above six greyed-out controls. */
+  #ctrl-right .card label.master { padding: 7px 9px; margin: 0 -5px 5px; border-radius: 18px;
+                       background: var(--glass-band); border: none;
+                       align-items: center; }
+  #ctrl-right .card label.master input {
+    order: 2; width: 54px; height: 34px; margin-left: auto;
+    border-radius: 999px; background: var(--tonal); padding: 3px;
+    display: flex; align-items: center; justify-content: flex-start;
+  }
+  #ctrl-right .card label.master input::after {
+    content: ''; width: 26px; height: 26px; margin: 0;
+    border: none; border-radius: 50%; background: var(--faint);
+    transform: none; transition: transform .16s ease;
+  }
+  #ctrl-right .card label.master input:checked { background: var(--line-strong); }
+  #ctrl-right .card label.master input:checked::after {
+    width: 26px; height: 26px; margin: 0; border: none;
+    background: var(--ink); transform: translateX(20px);
+  }
+  #ctrl-right .card label.master span { order: 1; }
+  #ctrl-right .card label.master b { color: var(--accent); }
+  #ctrl-right .card .note { color: var(--muted); font-size: 12.5px; margin-top: 5px;
+                line-height: 1.3; }
+  #ctrl-right .card .note:empty { display: none; margin: 0; }
+  #ctrl-right .card select, .card input[type=text] {
+    flex: 1; font-size: 14px; padding: 6px 11px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px; background: var(--control); min-width: 0;
+    color: inherit; font-family: inherit;
+  }
+  #ctrl-right .card button {
+    border: 1px solid var(--line-strong); background: var(--control);
+    color: var(--ink); border-radius: 999px; cursor: pointer; font-size: 14px;
+    line-height: 1.3; padding: 6px 12px; font-weight: 450; font-family: inherit;
+  }
+  /* Was #bbb on #f4f5f7 -- 1.76:1. The Wayback card ships with six disabled
+     controls, so the app's own "instrument" opened as an unreadable smear. */
+  #ctrl-right .card button:disabled { color: var(--faint); cursor: default;
+                          background: none; border-color: var(--line); }
+  #ctrl-right .card button:not(:disabled):hover { background: var(--control-hover); }
+  #ctrl-right .row { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+  /* The most-clicked buttons in the app, and a bare chevron made them ~24x22. */
+  #ctrl-right #wb-prev, #wb-next, #wb-b-prev, #wb-b-next {
+    min-width: 28px; min-height: 26px; }
+
+  /* ── wayback swipe compare ──────────────────────────────────────────── */
+  #wb-compare-map { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+  #wb-swipe { position: absolute; top: 0; bottom: 0; width: 26px; margin-left: -13px;
+              z-index: 2; cursor: ew-resize; touch-action: none; }
+  #wb-swipe::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0;
+    width: 2px; margin-left: -1px; background: #fff;
+    box-shadow: 0 0 4px rgba(0,0,0,.55); }
+  /* Not at 50%: the point being labelled is at the centre of the map, and a
+     34px knob parked on top of it hides the one marker the interpreter must
+     always be able to see. The divider line still crosses the point, which is
+     what the comparison needs. */
+  #wb-swipe .knob { position: absolute; top: 22%; left: 50%;
+    transform: translate(-50%,-50%); width: 34px; height: 34px; border-radius: 50%;
+    background: #fff; color: #333; box-shadow: 0 1px 6px rgba(0,0,0,.4);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 17px; user-select: none; }
+  /* LABELLER: left: 396px, not the app's 56px -- the labeller's own Embeddings panel is the first thing
+     in the top-left corner (x 20-370), so the free corner starts after it. */
+  /* ONE ROW, TOP-LEFT, and both dates in it.
+     These are children of `#map`, which is FULL WIDTH -- the panel is a layer
+     over it, not a second pane -- so `left: 10px` / `right: 10px` put the
+     right-hand date underneath the PANEL and the left one underneath the chip
+     FILMSTRIP. Measured at 1440x900: label B spanned x 1233-1430 against a
+     panel starting at 967, and `elementFromPoint` at the centre of each
+     returned panel content and a chip cell. The right side's date read as
+     simply missing, which is what it was.
+     The obvious repair -- top edge, each label in its own half -- does not work
+     either: `#ctrl-right` spans x 651-951 over almost the map's full height, so
+     while the Map controls card is open there is no free space in the right
+     half at all. Top-left is the one region that is always clear, `◀` and `▶`
+     say which half each describes, and the pair reads as a pair.
+     z-index 3 is the MAP layer (compare-map 1, divider 2, filmstrip 3, panel 4)
+     -- outranking the panel would only turn "hidden" into "a date pill over
+     the form". */
+  #wb-swipe-labels { position: absolute; top: 14px; left: calc(var(--lpanel-w) + 36px); z-index: 3;
+    display: flex; gap: 6px; pointer-events: none;
+    max-width: calc(100% - var(--lpanel-w) - 36px - var(--rpanel-w) - 60px); }
+  .wb-swipe-label { background: rgba(17,17,17,.78); color: #fff;
+    font-size: 12px; font-weight: 500; padding: 3px 9px; border-radius: 5px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    min-width: 0; }
+  #ctrl-right .ee-group { margin-top: 6px; }
+  #ctrl-right .ee-ask { font-size: 13px; font-weight: 450; color: var(--muted);
+            margin-bottom: 4px; }
+  #ctrl-right button.ee-layer { display: block; width: 100%; text-align: left;
+                    margin-bottom: 3px; font-weight: 450; font-size: 13px; }
+  #ctrl-right button.ee-layer .yr { color: var(--muted); font-weight: 400; font-size: 12px; }
+  #ctrl-right button.ee-layer.on { background: var(--accentbg); color: var(--accent);
+                       font-weight: 500; }
+  .ee-prov { font-size: 12px; color: var(--muted); line-height: 1.35;
+             margin-bottom: 4px; }
+  .ee-legend { display: flex; flex-wrap: wrap; gap: 3px 9px; font-size: 13px;
+               color: var(--ink); align-items: center; }
+  .ee-legend .sw-row { display: flex; align-items: center; gap: 4px; }
+  .ee-legend .sw-row i { width: 10px; height: 10px; border-radius: 2px;
+                         border: 1px solid var(--sw-edge); flex-shrink: 0; }
+  .ee-legend .sw-ramp { display: block; width: 100%; height: 8px;
+                        border-radius: 3px; border: 1px solid var(--sw-edge); }
+  .ee-legend .sw-ends { width: 100%; color: var(--muted); }
+  .ee-stale { margin-top: 5px; font-size: 13px; color: var(--warn);
+              line-height: 1.4; }
+  #ee-layer-note { margin-top: 5px; font-size: 12px; color: var(--muted);
+                   line-height: 1.35; }
+
+  .spin { display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em;
+          border: 2px solid currentColor; border-right-color: transparent;
+          border-radius: 50%; opacity: .65; animation: spin .7s linear infinite;
+          flex: 0 0 auto; }
+  .spin.lg { width: 22px; height: 22px; border-width: 2.5px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .spin { animation: none; }
+    #ev-strip .chip.tinted .ld { animation: none; }
+  }
+  #wb-meta .dim, #wb-click .dim { opacity: .6; }
+
+  /* NEW (labeller): the V / B read-out pill. Same pill as the swipe's date labels, same corner; the
+     swipe's own row takes over while the swipe is on. */
+  #img-year-label { position: absolute; top: 14px; left: calc(var(--lpanel-w) + 36px); z-index: 3; max-width: calc(100% - var(--lpanel-w) - 36px - var(--rpanel-w) - 60px); }
+  #ctrl-right .card kbd { font-size: 11px; padding: 0 4px; }
+
+  /* Space: the DOM furniture of the layers that were hidden (layers/imagery.ts `syncHidden`). !important so a
+     later `style.display = ''` from the legend / swipe code cannot show one while the flag is set. */
+  /* The V/B furniture (year pill, the swipe's second map, divider, date labels) is NOT here: Space leaves the
+     V/B imagery alone. */
+  html.layers-hidden #ee-legend-box { display: none !important; }
+
+/* Wayback: only the master switch until the archive is on; its dates, swipe and opacity then appear */
+#b-wayback:not(.wb-is-on) > :not(.master) { display: none; }
+
+/* The loading pill (ui/loading-pill.tsx): the foot of the map, centred, above the attribution, under the panels.
+   Visible in both themes and over any imagery: the same dark pill as the swipe's date labels. */
+#loading-pill { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 6;
+  display: flex; align-items: center; gap: 8px; max-width: calc(100% - var(--lpanel-w) - var(--rpanel-w) - 80px);
+  padding: 6px 14px 6px 12px; border-radius: 999px; background: rgba(17,17,17,.82); color: #fff;
+  font: 500 12.5px "Google Sans", Roboto, Arial, sans-serif; pointer-events: none; box-shadow: var(--shadow); }
+#loading-pill > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#loading-pill .spin { width: 14px; height: 14px; opacity: .9; }
+
+/* COMPACT: a laptop screen (the same breakpoint in control-panel.css, label.css and imagery.ts `COMPACT_MQ`).
+   Smaller titles and tighter padding, so the narrower card does not grow taller; the card also starts with its
+   sections folded there (imagery.ts initChrome), because open it covers the middle of a small map. */
+@media (max-width: 1480px), (max-height: 820px) {
+  #ctrl-right { top: 12px; border-radius: 30px; padding-bottom: 8px; scroll-padding-top: 54px; }
+  #ctrl-right .controls-head { min-height: 54px; padding: 10px 14px 8px 18px; gap: 8px; }
+  #ctrl-right .controls-head .title { font-size: 18px; }
+  #ctrl-right .card { padding: 8px 14px 10px 18px; font-size: 12.5px; }
+  #ee-legend-box { width: 210px; padding: 10px 12px 12px 14px; }
+  #draw-tools { top: 12px; }
+}

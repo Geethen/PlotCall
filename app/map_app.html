@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- BUILT from mapper/ (`npm run build` there): change mapper/map_app.html, not app/map_app.html.
+     The same policy as label_app.html, for the same reasons. `worker-src 'self'` is the GeoTIFF decoder, `blob:` MapLibre
+     and the ONNX runtime. -->
+<meta http-equiv="Content-Security-Policy"
+      content="object-src 'none'; base-uri 'self'; form-action 'none';
+               script-src 'self' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net
+                          https://accounts.google.com https://*.gstatic.com https://apis.google.com;
+               worker-src 'self' blob:; child-src blob:">
+<title>PlotCall</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="map/page.css">
+<!-- The campaign, read exactly as the point mode reads it: config.js, then plotcall.yaml through js/settings.js. -->
+<script  src="js/boot.js" data-own-map></script>
+<script  src="js/campaign_file.js"></script>
+<script  src="js/layers.js"></script>
+  <script type="module" crossorigin src="./map/map_app-ChuS9oNq.js"></script>
+  <link rel="modulepreload" crossorigin href="./map/rolldown-runtime-COiEfhsA.js">
+  <link rel="modulepreload" crossorigin href="./map/array-utils-flat-BL8Cekj1.js">
+  <link rel="modulepreload" crossorigin href="./map/get-attribute-from-layouts-Dd2gixpo.js">
+  <link rel="modulepreload" crossorigin href="./map/expression-C4x9yiMU.js">
+  <link rel="stylesheet" crossorigin href="./map/map_app-CwdQoeox.css">
+</head>
+<body>
+<div id="root"></div>
+</body>
+</html>

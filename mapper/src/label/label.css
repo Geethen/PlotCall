@@ -1,0 +1,383 @@
+/* Ported from app/app.css so the labelling panel looks and behaves like the deployed one:
+   the warm tokens (light theme only), .sec/.lab, .choice (class colours + the -ink pairs),
+   #transition-out, .flag, .years, .conf, textarea#notes, .actions/#btn-save, #toast, kbd.
+   Change it there first. */
+  :root {
+    color-scheme: light;
+
+    /* the warm neutral ramp. `--bg` is the app ground, `--surface` the panels
+       and cards, `--surface-2/3` recessed bands inside them. */
+    --bg: #e9e9e7;
+    --surface: #f2f2ef; --surface-2: #ececea; --surface-3: #e4e4e0;
+    --ink: #111111; --muted: #6f6f6b; --faint: #8b8b86;
+    --line: #d7d7d2; --line-soft: #e2e2dd;
+    --line-strong: #cfcfc9; --hover: rgba(17,17,17,.05);
+    --shadow: 0 2px 8px rgba(0,0,0,.07);
+    /* Floating over the map: a FROSTED surface, not a translucent white one.
+       Two glasses, because the two jobs are opposite. `--glass` is a surface
+       you look THROUGH -- the big panel, ~60% opaque, where the map's colour
+       is still legible as colour and the 24 px blur is doing most of the work
+       of making type readable. `--glass-2` is a surface you read ON -- the
+       small floating cards, which are a fifth of the area and would be a
+       smear at the same alpha. `--glass-band` lifts a group inside the panel
+       and `--glass-sunk` recesses one, which is where the section-to-section
+       variation comes from; the gutters between bands stay at `--glass` and
+       are the most transparent thing on screen.
+
+       Never `opacity` on the box -- that fades the type with the ground.
+       One `--glass-blur` so they all frost as one.
+
+       SATURATION IS THE COLOUR BUG. `saturate(125%)` was there to put back
+       what the blur washes out, and over Norwegian forest it did the opposite
+       of what a neutral chrome needs: it took the map's green, amplified it,
+       and spread it through 30 px of blur until the whole panel read olive and
+       the warm grey palette was gone. This is satellite imagery -- large,
+       saturated, single-hue fields are the NORMAL case, not an edge one. So
+       the blur now DE-saturates slightly. The chrome keeps its own colour and
+       the map's colour stays on the map, which is where it is being read.
+
+       `--glass-aux` is a third surface, for the collapsed cards. They were on
+       `--glass-sunk`, a 7% wash, which is a recess when it sits on `--glass`
+       and is very nearly nothing when it sits straight on the imagery: three
+       cards whose titles were unreadable over anything busy.
+
+       ALPHA IS TUNED WITH THE MAP PRESENT. At 76% the panel keeps the colour
+       and broad structure of the imagery visible without turning pale scenes
+       into a white card. The 14 px frost, not another child background, is
+       what keeps text readable over detail. */
+    --glass: rgba(245,245,242,.76); --glass-2: rgba(246,246,243,.82);
+    --glass-aux: rgba(244,244,240,.72);
+    --glass-band: rgba(255,255,255,.12); --glass-sunk: rgba(120,120,110,.06);
+    --glass-blur: blur(14px) saturate(94%);
+    --glass-edge: rgba(0,0,0,.08);
+    --veil: rgba(233,233,231,.94); --sw-edge: rgba(0,0,0,.15);
+
+    /* THE PANEL WIDTH, and it is a share of the window rather than a number.
+       `app.js` overwrites this with a px value as soon as it runs -- clamped to
+       what the window can afford and honouring a dragged width -- but the
+       declaration here is what the FIRST PAINT uses, so the panel does not
+       land at a fixed 430 px and then jump. Every rule that positions off the
+       panel (the lightbox, the map controls, the swipe) reads this one token.
+       Kept in step with `panelBounds()` in app.js: 32% of the window, floored
+       at 320 px for the two three-button class rows, capped at 680 because a
+       form does not get better past it and the map is the instrument. */
+    --panel-w: clamp(320px, 32vw, 680px);
+    /* The quiet control fill: translucent white on the warm ground, with the
+       soft hairline. This is the whole low-contrast character. */
+    --control: rgba(255,255,255,.55); --control-hover: rgba(255,255,255,.9);
+    --tonal: #e4e4e0; --tonal-hover: #dcdcd7; --seg-on: #ffffff;
+
+    /* Their blue, darkened for the places it is read as small TEXT --
+       `#2f76e5` on `#f2f2ef` is 4.1:1 and most of this app's type is 11.5 px.
+       `--accent-bright` is the untouched one, for fills and swatches. */
+    --accent: #2064d4; --accent-bright: #2f76e5;
+    --accentbg: #e3ecfb; --accentbg-2: #d2e0f8; --accentline: #a9c4ef;
+    --dropbg: rgba(47,118,229,.14);
+    /* The primary action is charcoal, the way their neutral controls are --
+       not the accent. That keeps blue meaning one thing: selected. */
+    --btn-fill: #222222; --btn-ink: #ffffff;
+    --btn-off: #dededa; --btn-off-ink: #6f6f6b;
+    /* Used once: the batch progress bar. */
+    --brand-ramp: linear-gradient(90deg,#2f76e5,#2daeb8 45%,#87d85e 100%);
+
+    /* The swatch colours above are chosen to be told apart at 9 px on a map.
+       They are NOT readable as text: #f0a30a on the panel's #f2f2ef is a 2:1
+       contrast ratio, and "Cropland" set in it in the legend was, in practice,
+       invisible. Every place a class NAME is written uses the -ink pair. */
+
+    --ok: #1f6f43; --okbg: #e6f1e8; --okline: #c3ddc9; --on-ok: #ffffff;
+    --warn: #8a6100; --warnbg: #f6efdc; --warnline: #e2d09a;
+    --err: #b3261e; --errbg: #f7e6e4; --errline: #e6bfba;
+    --violet: #5340a8; --violet-2: #9b8afb;
+    --violetbg: #eeecf7; --violetline: #cfc9e8;
+    --pink: #a3336f; --pinkbg: #f6e9f0; --pinkline: #e3c4d6;
+  }
+  /* Sections are transparent rows on the one frosted shell. Stacking another
+     translucent card under every group is what made the old panel cloudy. */
+  .sec { margin-top: 12px; padding: 13px 2px 5px; border-radius: 0;
+         border-top: 1px solid var(--line); background: transparent; }
+  .sec > .lab { font-size: 15px; font-weight: 500; color: var(--muted);
+                margin-bottom: 8px;
+                display: flex; align-items: center; gap: 6px; }
+  .sec > .lab .kbd-hint { font-weight: 400; text-transform: none; letter-spacing: 0;
+                          margin-left: auto; }
+  /* Confidence is required to save. The section is greyed on the
+     `uninterpretable` path, where it is not -- so this rides the same opacity
+     and stops claiming to be required exactly when it stops being required. */
+  .sec > .lab .req { font-weight: 450; text-transform: none; letter-spacing: 0;
+                     font-size: 11px; color: var(--warn);
+                     background: var(--warnbg); border: 1px solid var(--warnline);
+                     border-radius: 4px; padding: 0 4px; }
+
+  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; }
+  .choice {
+    border: 1px solid var(--line-strong); background: var(--control);
+    border-radius: 18px;
+    padding: 10px 4px; cursor: pointer; text-align: center; font-size: 14px;
+    font-weight: 450; color: var(--ink); display: flex; flex-direction: column;
+    align-items: center; gap: 5px; line-height: 1.2; font-family: inherit;
+  }
+  .choice .sw { width: 100%; height: 4px; border-radius: 999px; }
+  .choice .k { font-size: 12px; color: var(--muted); font-weight: 400; }
+  .choice:hover { background: var(--control-hover); }
+  .choice.on { border-color: currentColor;
+               box-shadow: inset 0 0 0 1px currentColor; font-weight: 500; }
+  .choice.on { color: color-mix(in srgb, var(--c) 55%, var(--ink)); background: color-mix(in srgb, var(--c) 15%, var(--surface)); }
+  .choice.dim { opacity: .45; }
+
+  #transition-out {
+    margin-top: 12px; padding: 12px; border-radius: 18px; text-align: center;
+    font-weight: 500; font-size: 20px; letter-spacing: -.006em; border: none;
+    background: var(--tonal); color: var(--muted);
+  }
+  #transition-out.change { background: var(--warnbg); color: var(--warn); }
+  #transition-out.stable { background: var(--okbg);   color: var(--ok);   }
+  #transition-out .sub { display: block; font-size: 13px; font-weight: 400;
+                         margin-top: 2px; opacity: .85; }
+
+  .flags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .flag {
+    border: 1px solid var(--line-strong); background: var(--control);
+    border-radius: 8px;
+    padding: 4px 9px; cursor: pointer; font-size: 13px; font-weight: 450;
+    color: var(--muted); font-family: inherit;
+  }
+  .flag:hover { background: var(--control-hover); }
+  /* Amber is reserved for flags that CAVEAT the label (unsure, cannot
+     interpret, imagery date gap, mixed cell). A flag that merely records an
+     observation -- "change seen, endpoints match", "flag for review" -- is selected,
+     not alarming, and gets the same accent blue as every other on-state in the
+     app. Tone comes from FLAGS, so the two cannot drift. */
+  .flag.on { background: var(--accentbg); border-color: var(--accentline);
+             color: var(--accent); font-weight: 500; }
+  .flag.on.caution { background: var(--warnbg); border-color: var(--warnline);
+                     color: var(--warn); }
+  /* Nine years wrap to three rows, so this track is a rounded rect rather
+     than a pill -- the segments stay pills and the gutter stays 4 px. */
+  .years { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+           padding: 4px; background: var(--tonal); border-radius: 16px; }
+  .years button { border: none; background: none; border-radius: 999px;
+                  padding: 5px 2px; cursor: pointer; font-size: 13px;
+                  font-weight: 450; color: var(--ink); font-family: inherit;
+                  font-variant-numeric: tabular-nums; }
+  .years button:hover { background: var(--hover); }
+  .years button.on { background: var(--seg-on); color: var(--accent);
+                     font-weight: 500; box-shadow: 0 1px 2px rgba(18,19,23,.10); }
+  .note-small { color: var(--muted); font-size: 13px; margin-top: 5px;
+                line-height: 1.4; }
+
+  .conf { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px;
+          padding: 4px; background: var(--tonal); border-radius: 999px; }
+  .conf button { border: none; background: none; border-radius: 999px;
+                 padding: 6px 4px; cursor: pointer; font-size: 13px;
+                 font-weight: 450; color: var(--ink); font-family: inherit; }
+  .conf button:hover { background: var(--hover); }
+  .conf button.on { background: var(--seg-on); color: var(--accent);
+                    font-weight: 500; box-shadow: 0 1px 2px rgba(18,19,23,.10); }
+
+  /* 38px is two lines. It was 46 when this sat in a scroller with nothing
+     below it to push off screen; in the pinned form every pixel it takes is a
+     pixel of evidence, and `resize: vertical` is still there for the point
+     that needs a paragraph. */
+  textarea#notes {
+    width: 100%; min-height: 38px; font-family: inherit; font-size: 13.5px;
+    padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: 18px;
+    resize: vertical; background: var(--control); color: var(--ink);
+  }
+
+  .actions { display: flex; gap: 6px; margin-top: 12px; }
+  .actions button {
+    flex: 1; border: none; border-radius: 999px; padding: 11px 16px;
+    cursor: pointer; font-size: 15px; font-weight: 450; font-family: inherit;
+  }
+  #btn-save { background: var(--btn-fill); color: var(--btn-ink); }
+  /* Disabled is this button's state on ARRIVAL at every point -- its most-seen
+     one -- so it is a real state, not an edge case. DeepMind's own disabled
+     primary is the surface-container fill with the muted ink on it, which
+     reads as "not yet" rather than as the smear white-on-#c9d4ea gave (1.49:1). */
+  #btn-save:disabled { background: var(--btn-off); color: var(--btn-off-ink);
+                      cursor: default; }
+  #btn-skip { flex: 0 0 84px; background: var(--control); color: var(--ink);
+              border: 1px solid var(--line-strong); }
+  /* ── the save toast ─────────────────────────────────────────────────────
+     A save that produces no visible acknowledgement is a save you check by
+     going back and looking, and a stuck key looks exactly like a fast one. */
+  #toast { margin-top: 8px; padding: 8px 11px; border-radius: 16px;
+           background: var(--okbg); border: none;
+           color: var(--ok); font-size: 13.5px; font-weight: 500;
+           display: flex; align-items: center; gap: 8px; }
+  #toast button { margin-left: auto; border: none;
+                  background: var(--surface); color: var(--ok); border-radius: 999px;
+                  padding: 3px 11px; cursor: pointer; font-size: 12px;
+                  font-weight: 450; font-family: inherit; }
+
+  kbd { background: var(--control); border: 1px solid var(--line-strong);
+        border-radius: 6px; padding: 0 5px; font-size: 13px;
+        font-family: inherit; color: var(--muted); }
+.lp { position: absolute; top: 12px; right: 12px; bottom: 12px; width: min(var(--panel-w, 340px), calc(100% - 24px)); z-index: 1000;
+  font-family: "Google Sans", Roboto, Arial, sans-serif; color: var(--ink); font-size: 14px;
+  background: var(--glass); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge); border-radius: 28px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; overflow: hidden; --panel-w: var(--rpanel-w, clamp(268px, 23.75vw, 380px)); }
+.lp-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 18px 4px; }
+.lp-foot { flex: 0 0 auto; padding: 0 18px 14px; }
+.lp button, .lp textarea, .lp input { font-family: inherit; }
+.lp .cellbox { font-size: 12.5px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.lp .cellbox #cell-id, .lp .cellbox [data-testid=cell-id] { word-break: break-all; }
+.lp .cellbox b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+.lp .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.lp .mini { border: 1px solid var(--line-strong); background: var(--control); color: var(--ink);
+  border-radius: 999px; padding: 4px 11px; font-size: 12px; cursor: pointer; }
+.lp .mini:hover { background: var(--control-hover); }
+.lp .mini:disabled { opacity: .45; cursor: default; }
+.lp .legend { display: flex; flex-wrap: wrap; gap: 3px 9px; font-size: 11px; color: var(--muted); }
+.lp .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+.lp input.who { flex: 1; min-width: 0; font-size: 12.5px; padding: 4px 9px; border: 1px solid var(--line-strong);
+  border-radius: 999px; background: var(--control); color: var(--ink); }
+.lp #toast { display: flex; }
+/* step 2: the Google Earth / Wayback links beside the coordinates (app/app.css styles `#pt-coords a` alike) */
+.lp .cellbox a { color: var(--accent); text-decoration: none; margin-right: 6px; font-weight: 450; white-space: nowrap; display: inline-block; word-break: normal; }
+.lp .cellbox a:hover { text-decoration: underline; }
+.lp .mini kbd { font-size: 11px; padding: 0 4px; }
+
+/* ── step 3: the patch strip, ported VERBATIM from app/app.css 751-776 (`#strip`, its dots, `#counts`), the same bar
+   in the same place: a full-width row under the map (label_app.html 502-503: `#layout`, `#strip`, `#counts`).
+   The variables it reads are the app's, light values above, dark values below (the dark block below is the whole of app.css's; the
+   switch is theme/theme.ts). `.skipped`, `.deferred` and `.other` are the app's
+   queue states and are not drawn here (ui/patch-strip.tsx) but their rules are kept. */
+  #strip {
+    flex-shrink: 0; background: var(--surface); border-top: 1px solid var(--line);
+    padding: 6px 10px; display: flex; align-items: center; gap: 8px;
+    overflow-x: auto; min-height: 38px;
+  }
+  #strip .dot {
+    position: relative;
+    width: 17px; height: 17px; border-radius: 4px; flex-shrink: 0; cursor: pointer;
+    border: 1px solid var(--line); background: var(--surface); font-size: 11.5px;
+    display: flex; align-items: center; justify-content: center; color: var(--muted);
+  }
+  /* 17px is under the 24px minimum, and 1,250 bigger dots is a strip nobody
+     can scan. The picture keeps its size; the hit box grows into the 8px gap.
+     Absolute, so it does not become a third flex item and shove the number. */
+  #strip .dot::after { content: ''; position: absolute; top: -4px; bottom: -4px;
+                       left: -4px; right: -4px; }
+  #strip .dot.done    { background: var(--ok); border-color: var(--ok); color: var(--on-ok); }
+  #strip .dot.skipped { background: var(--btn-off); border-color: var(--btn-off);
+                        color: var(--btn-off-ink); }
+  /* checked = looked over (Y); with no labels it is an answer in itself ("the map is right here"), so it is
+     marked as strongly as a labelled one, by a tick rather than the fill that means "has labels" */
+  #strip .dot.checked { border-color: var(--ok); border-width: 2px; color: var(--ok); font-weight: 700; }
+  #strip .dot.done.checked { color: var(--on-ok); }
+  #strip .dot.cur     { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #strip .dot.deferred { background: var(--surface); border-color: var(--warn);
+                         border-width: 2px; color: var(--warn); }
+  #strip .dot.other { border-color: var(--violet-2); border-width: 2px; color: var(--violet); }
+  #counts { flex-shrink: 0; background: var(--surface); border-top: 1px solid var(--line);
+            padding: 4px 12px; font-size: 12px; color: var(--muted);
+            min-height: 0; font-family: "Google Sans", Roboto, Arial, sans-serif;
+            display: flex; align-items: center; gap: 8px; }
+  #counts:empty { display: none; }
+  #strip, #counts { font-family: "Google Sans", Roboto, Arial, sans-serif; }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+
+    --bg: #1a1a18;
+    --surface: #232320; --surface-2: #2b2b28; --surface-3: #333330;
+    --ink: #f2f2ef; --muted: #b0b0aa; --faint: #8b8b86;
+    --line: #3a3a36; --line-soft: #2f2f2c;
+    --line-strong: #4a4a45; --hover: rgba(242,242,239,.07);
+    --shadow: 0 2px 8px rgba(0,0,0,.36);
+    /* Darker AND thinner than the light pair: imagery is bright, so the same
+       alpha over a charcoal reads as opaque. `--glass-blur` is not restated --
+       one frost for both themes. */
+    --glass: rgba(28,28,26,.78); --glass-2: rgba(34,34,31,.84);
+    --glass-aux: rgba(30,30,27,.74);
+    --glass-band: rgba(255,255,255,.035); --glass-sunk: rgba(0,0,0,.14);
+    --glass-edge: rgba(255,255,255,.10);
+    --veil: rgba(26,26,24,.94); --sw-edge: rgba(255,255,255,.28);
+    --control: rgba(255,255,255,.07); --control-hover: rgba(255,255,255,.14);
+    --tonal: #333330; --tonal-hover: #3d3d39; --seg-on: #46463f;
+
+    /* The same swap the light theme makes, the other way up: on `#232320`
+       their `#2f76e5` is 3.2:1, so the readable end of the ramp is the light
+       one and the bright blue becomes the fill. */
+    --accent: #a8c8f5; --accent-bright: #6ea3ee;
+    --accentbg: rgba(47,118,229,.22); --accentbg-2: rgba(47,118,229,.34);
+    --accentline: rgba(168,200,245,.40); --dropbg: rgba(47,118,229,.20);
+    --btn-fill: #f2f2ef; --btn-ink: #222222;
+    --btn-off: #333330; --btn-off-ink: #8b8b86;
+
+    /* The three swatches are NOT restated: they are the map's colours and the
+       chips' colours, and a swatch that means one thing on the raster and
+       another in the legend is worse than a swatch that is slightly dark. */
+
+    --ok: #7fd18e; --okbg: rgba(127,209,142,.16); --okline: rgba(127,209,142,.36);
+    --on-ok: #1a1a18;
+    --warn: #e0b45c; --warnbg: rgba(224,180,92,.15);
+    --warnline: rgba(224,180,92,.36);
+    --err: #f0938c; --errbg: rgba(240,147,140,.16); --errline: rgba(240,147,140,.38);
+    --violet: #bdb0f0; --violet-2: #9b8afb;
+    --violetbg: rgba(155,138,251,.16); --violetline: rgba(155,138,251,.38);
+    --pink: #e8a0c4; --pinkbg: rgba(232,160,196,.16);
+    --pinkline: rgba(232,160,196,.36);
+  }
+
+/* the class-definitions link beside "Land cover in 2018" (app/app.css 710-714: `details.legend summary .crib`) */
+.lab .crib { float: right; font-size: 12px; font-weight: 500; color: var(--accent); text-decoration: none; }
+.lab .crib:hover { text-decoration: underline; }
+
+/* the rarely used file actions and the saved-label colours, one click away instead of always open */
+.lp .lp-files { margin-top: 8px; font-size: 12px; }
+.lp .lp-files > summary { cursor: pointer; color: var(--muted); list-style: revert; }
+.lp .lp-files[open] > summary { color: var(--ink); }
+
+/* COMPACT (laptop screens; the breakpoint is layers.css's): the label panel keeps every control, smaller */
+@media (max-width: 1480px), (max-height: 820px) {
+  .lp { border-radius: 22px; }
+  .lp-scroll { padding: 10px 14px 4px; }
+  .lp-foot { padding: 0 14px 10px; }
+  .lp .sec { margin-top: 8px; padding: 9px 2px 3px; }
+  .lp .sec > .lab { font-size: 13.5px; margin-bottom: 6px; }
+  .lp .choice { padding: 6px 4px; gap: 3px; font-size: 13px; border-radius: 14px; }
+  .lp .choice .k { font-size: 11px; }
+  .lp .flag { padding: 3px 7px; font-size: 12px; }
+  .lp .years button, .lp .conf button { padding: 4px 2px; font-size: 12.5px; }
+  .lp .note-small { font-size: 12px; }
+  .lp textarea#notes { padding: 7px 10px; font-size: 13px; border-radius: 14px; }
+  .lp #transition-out { margin-top: 8px; padding: 8px; font-size: 16px; border-radius: 14px; }
+  .lp #transition-out .sub { font-size: 12px; }
+  .lp .actions { margin-top: 8px; }
+  .lp .actions button { padding: 8px 14px; font-size: 14px; }
+  #strip { min-height: 32px; padding: 4px 10px; }
+}
+
+/* NEW (labeller): the form waits while a box, a polygon or the paint is open (label-panel.tsx `lockedBy`) */
+.lp .lp-form { border: 0; padding: 0; margin: 0; min-width: 0; }
+.lp .lp-form.locked { opacity: .42; filter: saturate(.4); }
+.lp .lp-form.locked button { cursor: not-allowed; }
+.lp .lock-note { margin-top: 10px; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.4;
+  background: rgba(255,235,0,.14); border: 1px solid rgba(255,214,0,.55); color: var(--ink); }
+.lp .lock-note kbd { font-size: 11px; }
+
+/* The campaign's own class hints and rules, folded under the class buttons. */
+.lp-rules { margin-top: 10px; font-size: 12.5px; line-height: 1.45; }
+.lp-rules summary { cursor: pointer; color: var(--muted); }
+.lp-rules dt { font-weight: 600; margin-top: 6px; }
+.lp-rules dd { margin: 0; }
+.lp-rules ul { padding-left: 16px; margin: 8px 0 0; }
+.lp-rules li { margin-bottom: 6px; }
+
+/* "Who is labelling?" (ui/who.tsx) */
+.who-gate { position: fixed; inset: 0; z-index: 4000; display: grid; place-items: center; background: rgba(0,0,0,.45); }
+.who-card { width: min(340px, calc(100vw - 32px)); max-height: 80vh; overflow: auto; display: grid; gap: 8px; padding: 20px;
+  background: var(--surface); color: var(--ink); border-radius: 14px; }
+.who-card h2 { font-size: 18px; font-weight: 600; }
+.who-card p { color: var(--muted); }
+.who-card button { padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; text-align: left; cursor: pointer; }
+.who-card button:hover { background: var(--control-hover); }
+.who-card button.other { color: var(--muted); border-style: dashed; }
+.who-typed { display: flex; gap: 6px; }
+.who-typed input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent; }
+
+/* The map credits go bottom centre, between the panels: in the corner they lay over the export row. */
+.maplibregl-ctrl-bottom-right { right: 50%; transform: translateX(50%); }

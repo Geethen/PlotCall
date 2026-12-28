@@ -17,6 +17,8 @@ Do not open `label_app.html` directly as a `file://` URL. A local HTTP server is
 ```text
 label_app.html       application and default interpretation protocol
 plotcall.yaml        the campaign: classes, dates, evidence, layers
+map_app.html, map/   the map mode, built from ../mapper; do not edit
+open.html            where a labeller opens a campaign file
 setup.html           form that edits plotcall.yaml
 demo/                public demo, never sends labels anywhere; delete it if unwanted
 config.js            deployment override, normally empty

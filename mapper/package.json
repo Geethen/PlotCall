@@ -1,0 +1,42 @@
+{
+  "name": "plotcall-mapper",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "PlotCall's map mode. `npm ci && npm run build` writes app/map_app.html and app/map/.",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "node typecheck.mjs"
+  },
+  "dependencies": {
+    "@chakra-ui/react": "^3.37.0",
+    "@deck.gl/core": "^9.4.2",
+    "@deck.gl/geo-layers": "^9.4.2",
+    "@deck.gl/layers": "^9.4.2",
+    "@deck.gl/maplibre": "^9.4.2",
+    "@deck.gl/mesh-layers": "^9.4.2",
+    "@deck.gl/widgets": "^9.4.2",
+    "@developmentseed/deck.gl-raster": "0.10.0",
+    "@developmentseed/deck.gl-zarr": "0.10.0",
+    "@developmentseed/morecantile": "0.10.0",
+    "@luma.gl/core": "^9.4.2",
+    "@luma.gl/shadertools": "^9.4.2",
+    "geotiff": "^2.1.3",
+    "maplibre-gl": "^5.24.0",
+    "onnxruntime-web": "1.31.1",
+    "proj4": "^2.23.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-map-gl": "^8.1.3",
+    "zarrita": "^0.7.5",
+    "zstddec": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5"
+  }
+}

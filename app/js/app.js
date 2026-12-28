@@ -83,7 +83,7 @@ const CFG = Object.assign({
 
 // URL overrides, so one deployed file can serve several campaigns.
 {
-  const q = new URLSearchParams(CFG.demo ? '' : location.search);   // see demoConfig
+  const q = new URLSearchParams(CFG.demo || CFG.fileId ? '' : location.search);   // see demoConfig
   for (const k of ['sheetUrl', 'manifest', 'campaign', 'eeProject', 'eeClientId',
                    'submitToken', 'eeAuthMode', 'eeTokenUrl'])
     if (q.get(k)) CFG[k] = q.get(k);
@@ -194,7 +194,8 @@ const ROSTER = (Array.isArray(CFG.experts) ? CFG.experts : [])
   .map(e => ({ id: String(e.id), name: String(e.name || e.id) }));
 
 // Per campaign: `e1` in one roster is not `e1` in the next.
-const EXPERT_STORE = 'recover-labels:expert:' + CFG.campaign;
+const SPACE = PlotCallConfig.space(CFG.campaign, CFG.fileId);
+const EXPERT_STORE = 'recover-labels:expert:' + SPACE;
 
 //: Letters NFKD does NOT decompose, because they are letters in their own right
 //: rather than a base plus a combining mark. Without this table a name carrying
@@ -313,14 +314,14 @@ function secondsOnPoint() {
 // as their own -- which is a confirmation measurement wearing an agreement
 // measurement's clothes.
 const LS = {
-  key: b => 'recover-labels:' + CFG.campaign + ':' + Expert.id() + ':' + b,
+  key: b => 'recover-labels:' + SPACE + ':' + Expert.id() + ':' + b,
   load(b) { try { return JSON.parse(localStorage.getItem(LS.key(b)) || '{}'); }
             catch (e) { return {}; } },
   save(b, obj) { try { localStorage.setItem(LS.key(b), JSON.stringify(obj)); }
                  catch (e) { console.warn('localStorage full', e); } },
   //: Partial calls, kept apart from finished labels so a draft can never be
   //: mistaken for a saved row by anything that counts progress.
-  draftKey: b => 'recover-labels:draft:' + CFG.campaign + ':' + Expert.id() + ':' + b,
+  draftKey: b => 'recover-labels:draft:' + SPACE + ':' + Expert.id() + ':' + b,
   loadDrafts(b) { try { return JSON.parse(localStorage.getItem(LS.draftKey(b)) || '{}'); }
                   catch (e) { return {}; } },
   saveDrafts(b, obj) { try { localStorage.setItem(LS.draftKey(b), JSON.stringify(obj)); }
@@ -337,7 +338,9 @@ const LS = {
 // Keyed by campaign + batch + point, and holding the whole record, so a flush
 // needs nothing from the current batch and can span several of them.
 const Outbox = {
-  KEY: 'recover-labels:outbox',
+  // Campaigns opened from files may each have their own Sheet, so their unsent
+  // labels wait apart: one queue would post one study's labels to another's.
+  KEY: 'recover-labels:outbox' + (CFG.fileId ? ':' + CFG.fileId : ''),
   _cache: null,
   all() {
     if (Outbox._cache) return Outbox._cache;
@@ -980,9 +983,12 @@ function parseCSV(text) {
 
 async function loadManifest() {
   try {
-    const r = await fetch(CFG.manifest, { cache: 'no-store' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const j = await r.json();
+    let j = CFG.fileBatches;
+    if (!j) {
+      const r = await fetch(CFG.manifest, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      j = await r.json();
+    }
     // One folder may hold several campaigns' batches. Showing them all would
     // file this campaign's classes under another one's name.
     S.manifest = (j.batches || j).filter(b => !b.campaign || b.campaign === CFG.campaign);
@@ -1010,11 +1016,16 @@ async function loadManifest() {
 
 async function loadBatchFromUrl(url) {
   setLoading('Loading batch', 'Preparing samples and imagery…', { busy: true });
-  const r = await fetch(url, { cache: 'no-store' });
-  if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + url);
   const name = url.split('/').pop();
+  let text;
+  if (CFG.fileId) text = await CampaignFile.batch(CFG.fileId, name);
+  else {
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + url);
+    text = await r.text();
+  }
   S.batchUrl = url;
-  adoptBatch(parseBatch(await r.text(), name));
+  adoptBatch(parseBatch(text, name));
 }
 
 function adoptBatch(batch) {
@@ -1492,7 +1503,8 @@ function saveCurrent(advance) {
     // turn out to be two different capture dates, not two different readings.
     imagery_a: wbCaptureNote('a'),
     imagery_b: wbCaptureNote('b'),
-    app_version: APP_VERSION,
+    // Which campaign file it was made on, since a newer one may differ.
+    app_version: APP_VERSION + (CFG.fileVersion ? '+' + CFG.fileVersion : ''),
     _synced: false
   };
   S.labels[p.id] = rec;
@@ -4308,6 +4320,9 @@ async function pullSheetState(batch) {
   if (!CFG.sheetUrl) return;
   const who = Expert.id();
   const gen = ++pullGen;
+  // plotcall.py keeps one file per campaign, and config.js can name another
+  // campaign than the YAML it reads. A Sheet is asked exactly as before.
+  const filed = CFG.localServer ? { campaign: batch.campaign } : {};
 
   // Both GETs at once. They are independent, and Apps Script cold start is
   // 2-5 s — running them in series doubled a stall the interpreter sits through
@@ -4315,10 +4330,10 @@ async function pullSheetState(batch) {
   if (who && (LabelPull.batch !== batch || LabelPull.state !== 'ok'))
     Object.assign(LabelPull, { batch, state: 'pending', err: '' });
   const mine = who
-    ? sheetGetRetry({ action: 'mine', batch: batch.batch_id, expert: who })
+    ? sheetGetRetry({ action: 'mine', batch: batch.batch_id, expert: who, ...filed })
         .catch(err => ({ _err: err }))
     : Promise.resolve(null);
-  const held = sheetGetRetry({ action: 'labelled', batch: batch.batch_id })
+  const held = sheetGetRetry({ action: 'labelled', batch: batch.batch_id, ...filed })
     .catch(err => ({ _err: err }));
   const [mineBody, heldBody] = await Promise.all([mine, held]);
   if (gen !== pullGen || S.batch !== batch) return;
@@ -8788,6 +8803,12 @@ function initDrop() {
       // A labels export RESTORES; anything else is a batch and REPLACES. The
       // two files look similar and mean opposite things, so the branch is on
       // the content, not on what the user meant -- see isAnswerColumn.
+      const campaign = CampaignFile.parse(text);
+      if (campaign) {
+        if (!await CampaignFile.accept(campaign)) return;
+        location.href = 'open.html?file=' + campaign.id;
+        return;
+      }
       const trimmed = text.trim();
       const rows = trimmed.startsWith('{') || trimmed.startsWith('[')
         ? null : parseCSV(trimmed);
@@ -8828,7 +8849,7 @@ function pickEntryBatch() {
 function batchLooksDone(entry) {
   try {
     const raw = localStorage.getItem(
-      'recover-labels:' + CFG.campaign + ':' + Expert.id() + ':' + entry.batch_id);
+      LS.key(entry.batch_id));
     if (!raw) return false;
     const n = Object.keys(JSON.parse(raw)).length;
     const want = (entry.assigned && entry.assigned[Expert.id()]) || entry.n || 0;
@@ -8854,9 +8875,7 @@ function showBatchPicker(reason) {
       + '</button>';
   };
   const sorted = S.manifest.slice().sort((a, b) => {
-    const am = ((a.assigned && a.assigned[id]) || 0) > 0 ? 0 : 1;
-    const bm = ((b.assigned && b.assigned[id]) || 0) > 0 ? 0 : 1;
-    return am - bm;
+    return Number(batchIsMine(b, id)) - Number(batchIsMine(a, id));
   });
   setLoading('Select a batch', '<div class="sub left"><p>' + esc(reason || '')
     + '</p></div>' + sorted.map(row).join('')
@@ -8870,6 +8889,7 @@ async function openBatchFile(file) {
 }
 
 async function boot() {
+  if (window.PLOTCALL_LEAVING) return;      // the campaign is a map one: settings.js `toItsPage`
   // A plotcall.yaml that is present but wrong stops here, before a single
   // label can be made on a legend nobody configured. See js/settings.js.
   const cfgErrors = window.LABEL_APP_CONFIG_ERRORS || [];

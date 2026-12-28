@@ -20,7 +20,9 @@ const range = (r, c, h = 1, w = 1) => {
     getValues: () => Array.from({length: h}, (_, i) => Array.from({length: w}, (_, j) => cell(r + i, c + j))),
     getValue: () => cell(r, c),
     setValues: v => { if (v.length !== h || v[0].length !== w) throw new Error('range size');
-      v.forEach((row, i) => row.forEach((x, j) => { (grid[r - 1 + i] = grid[r - 1 + i] || [])[c - 1 + j] = x; })); return self; },
+      v.forEach((row, i) => row.forEach((x, j) => {
+      if (typeof x === 'string' && x[0] === "'") x = x.slice(1);   // as Sheets does: "keep this as text"
+      (grid[r - 1 + i] = grid[r - 1 + i] || [])[c - 1 + j] = x; })); return self; },
     setValue: v => { (grid[r - 1] = grid[r - 1] || [])[c - 1] = v; return self; },
   }, { get: (t, k) => t[k] || (() => self) });
   return self;
@@ -89,3 +91,44 @@ def test_an_existing_sheet_keeps_every_column_where_it_was():
     assert len(later) == 3
     at = first[0].index("class_2018")
     assert later[1][at] == "Artificial" and later[2][width] == "Nature"
+
+
+def drawn(point="m1", at="2026-01-01T10:00:00Z", **more):
+    return label(point, batch_id="map", labelled_at=at, epsg=32632, geometry="POLYGON((1 2))", **more)
+
+
+def mine(got):
+    return {r["point_id"]: r for r in got["rows"]}
+
+
+ASK = {"action": "mine", "campaign": "demo", "batch": "map", "expert": "e1"}
+
+
+def test_a_long_outline_comes_back_whole():
+    long = "7:" + ",".join(str(i) for i in range(15_000))
+    out = run([{"rows": [drawn(cell_mask=long, notes="=1+1")]}, ASK, {"action": "export"}])["out"]
+    row = mine(out[1])["m1"]
+    assert row["cell_mask"] == long and row["notes"] == "=1+1" and row["geometry"] == "POLYGON((1 2))"
+    assert long in out[2]
+
+
+def test_the_newest_wins_and_a_deletion_travels():
+    gone = {"campaign": "demo", "batch_id": "map", "point_id": "m1", "expert_id": "e1",
+            "deleted_at": "2026-01-02T10:00:00Z"}
+    late = drawn(at="2026-01-01T11:00:00Z", notes="late")
+    out = run([{"rows": [drawn(), drawn("m2"), label("p9")]}, {"rows": [gone]}, {"rows": [late]}, ASK,
+               {"action": "export"}, {"rows": [drawn(at="2026-01-03T10:00:00Z")]}, ASK])["out"]
+    assert out[2]["accepted"] == ["m1"]                 # so it is not sent for ever
+    assert mine(out[3])["m1"]["deleted_at"] and not mine(out[3])["m2"]["deleted_at"]
+    assert "m1" not in out[4] and "m2" in out[4] and "p9" in out[4]
+    assert not mine(out[6])["m1"]["deleted_at"]
+
+
+def test_checked_marks_are_kept_per_campaign():
+    mark = {"campaign": "demo", "patch": "a1", "expert_id": "e1", "checked_at": "2026-01-01T10:00:00Z"}
+    out = run([{"rows": [label()]},                       # the harness takes the first sheet as the labels
+               {"action": "checked", "rows": [mark, {**mark, "campaign": "other"}]}, ASK,
+               {"action": "checked", "rows": [{**mark, "cleared_at": "2026-01-02T10:00:00Z"}]}, ASK])["out"]
+    assert out[1]["accepted"] == ["a1", "a1"]
+    assert len(out[2]["checked"]) == 1 and not out[2]["checked"][0]["cleared_at"]
+    assert out[4]["checked"][0]["cleared_at"]

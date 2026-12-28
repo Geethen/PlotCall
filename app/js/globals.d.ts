@@ -18,6 +18,10 @@ declare const ee: any;
 /** Set by config.js, which js/boot.js loads before the app. */
 declare const LABEL_APP_CONFIG: any;
 
+/** js/settings.js and js/campaign_file.js. */
+declare const PlotCallConfig: any;
+declare const CampaignFile: any;
+
 // --- defined in js/cell.js, used in js/app.js -------------------------------
 declare const LABEL_CELL_M: number;
 declare function s2Cell(lon: number, lat: number, epsg?: number | string): {

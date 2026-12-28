@@ -1,0 +1,23 @@
+# Correct a model’s map by drawing on it. The labels are the next round of training data.
+project:
+  campaign: my-map
+  title: Improve a map
+  heading: PlotCall
+labelling:
+  mode: map
+  dates: [2018, 2024]
+classes:
+  - { id: nature,     name: Nature,     colour: "#2f9e44", hint: "forest, bog, heath, water, rock" }
+  - { id: cropland,   name: Cropland,   colour: "#f0a30a", hint: "ploughed, sown or planted for harvest" }
+  - { id: artificial, name: Artificial, colour: "#d6336c", hint: "buildings, roads, quarries, yards" }
+evidence:
+  wayback: true
+# Your model’s own map. Leave the address out and each person opens the file themselves.
+model_map:
+  # url: layers/map.tif
+  values:
+    - { value: 1, label: "Nature -> Nature",       colour: "#2f9e44" }
+    - { value: 2, label: "Nature -> Artificial",   colour: "#d6336c" }
+    - { value: 3, label: "Cropland -> Artificial", colour: "#7048e8" }
+experts:
+  - { id: e1, name: Your name }

@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import io
 import json
 import os
 import re
+import secrets
 import shutil
 import sys
 import tempfile
@@ -49,6 +51,12 @@ COLUMNS = ["campaign", "batch_id", "point_id", "lon", "lat", "transition",
            "labeller", "labelled_at", "seconds_on_point",
            "uninterpretable_reason", "imagery_a", "imagery_b", "app_version",
            "received_at"]
+#: What a label drawn on a map carries besides: MAP_COLS in Code.gs.
+MAP_COLUMNS = ["epsg", "cell_x", "cell_y", "year_shown", "cell_mask", "geometry"]
+CHECKED_COLUMNS = ["campaign", "patch", "block", "run", "expert_id", "labeller",
+                   "checked_at", "labels_at_check", "cleared_at", "received_at"]
+# A painted area's cells can be longer than the 128 KB csv allows by default.
+csv.field_size_limit(2**31 - 1)
 MAX_BODY = 200 * 1024 * 1024
 EE_SCOPE = "https://www.googleapis.com/auth/earthengine"
 
@@ -59,6 +67,16 @@ class Problem(Exception):
 
 def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "campaign"
+
+
+def when(*times: object) -> float:
+    """The first of these ISO times that can be read, as a number."""
+    for t in times:
+        try:
+            return datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+    return float("-inf")
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -106,6 +124,10 @@ class Config:
     def campaign(self) -> str:
         return self.get("project", "campaign").strip()
 
+    @property
+    def on_map(self) -> bool:
+        return self.get("labelling", "mode").strip() == "map"
+
     def expert_ids(self) -> list[str]:
         listed = self.read().get("experts")
         return [e["id"] for e in listed or []
@@ -141,8 +163,14 @@ class Labels:
     def path(self, campaign: str) -> Path:
         return self.folder / f"{slug(campaign)}.csv"
 
-    def rows(self, campaign: str) -> list[dict]:
-        path = self.path(campaign)
+    def deleted_path(self, campaign: str) -> Path:
+        return self.folder / f"{slug(campaign)}_deleted.csv"
+
+    def checked_path(self, campaign: str) -> Path:
+        return self.folder / f"{slug(campaign)}_checked.csv"
+
+    def rows(self, campaign: str, path: Path | None = None) -> list[dict]:
+        path = path or self.path(campaign)
         if not path.exists():
             return []
         with path.open(encoding="utf-8-sig", newline="") as f:
@@ -152,8 +180,13 @@ class Labels:
         extra = []
         for row in rows:
             extra += [k for k in row if k and k not in COLUMNS and k not in extra]
-        # The answers go beside the point they are about.
-        columns = COLUMNS[:5] + extra + COLUMNS[5:]
+        # The answers go beside the point they are about, outlines at the end.
+        drawn = [k for k in MAP_COLUMNS if k in extra]
+        extra = [k for k in extra if k not in MAP_COLUMNS]
+        return self.table(COLUMNS[:5] + extra + COLUMNS[5:] + drawn, rows)
+
+    @staticmethod
+    def table(columns: list[str], rows: list[dict]) -> str:
         out = io.StringIO()
         writer = csv.DictWriter(out, columns, lineterminator="\n", restval="",
                                 extrasaction="ignore")
@@ -164,10 +197,11 @@ class Labels:
     def add(self, incoming: list[dict]) -> list[str]:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         by_campaign: dict[str, list[dict]] = {}
+        keep = {*COLUMNS, *MAP_COLUMNS, "deleted_at"}
         for raw in incoming:
             row = {k: ("|".join(map(str, v)) if isinstance(v, list)
                        else "" if v is None else str(v))
-                   for k, v in raw.items() if k in COLUMNS or CLASS_COL.match(k)}
+                   for k, v in raw.items() if k in keep or CLASS_COL.match(k)}
             if not row.get("point_id") or not row.get("campaign"):
                 raise Problem("a label without a point or a campaign")
             row["received_at"] = now
@@ -175,13 +209,62 @@ class Labels:
         with self.lock:
             for campaign, new in by_campaign.items():
                 held = {tuple(r.get(k) or "" for k in KEY): r for r in self.rows(campaign)}
-                held.update({tuple(r.get(k) or "" for k in KEY): r for r in new})
-                try:
-                    write_atomic(self.path(campaign), self.text(list(held.values())))
-                except PermissionError as err:
-                    raise Problem(f"could not write {self.path(campaign).name}. "
-                                  "Close it if it is open in Excel") from err
+                bin_path = self.deleted_path(campaign)
+                gone = {tuple(r.get(k) or "" for k in KEY): r
+                        for r in self.rows(campaign, bin_path)}
+                before = dict(gone)
+                for row in new:
+                    self.place(row, held, gone)
+                self.write(self.path(campaign), self.text(list(held.values())))
+                if gone != before:
+                    self.write(bin_path, self.table(
+                        [*KEY, "labeller", "deleted_at", "received_at"], list(gone.values())))
         return [str(r["point_id"]) for r in incoming]
+
+    @staticmethod
+    def place(row: dict, held: dict, gone: dict) -> None:
+        """One label into the rows held. A shape drawn on a map can be deleted, and
+        the labeller's other computers must hear of it, so its key moves to a file
+        of its own: the labels file stays what R should read. A delayed save must
+        not undo a newer one, so for these the newest wins."""
+        key = tuple(row.get(k) or "" for k in KEY)
+        deleted = row.pop("deleted_at", "")
+        if deleted or row.get("epsg"):
+            now = when(deleted, row.get("labelled_at"))
+            there = held.get(key) or gone.get(key)
+            if there and when(there.get("deleted_at"), there.get("labelled_at")) > now:
+                return
+        held.pop(key, None) if deleted else gone.pop(key, None)
+        if deleted:
+            gone[key] = {**row, "deleted_at": deleted}
+        else:
+            held[key] = row
+
+    @staticmethod
+    def write(path: Path, text: str) -> None:
+        try:
+            write_atomic(path, text)
+        except PermissionError as err:
+            raise Problem(f"could not write {path.name}. Close it if it is open in Excel") from err
+
+    def check(self, incoming: list[dict]) -> list[str]:
+        """Marks on areas looked over, with or without a label in them."""
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self.lock:
+            for campaign in {str(r["campaign"]) for r in incoming}:
+                path = self.checked_path(campaign)
+                held = {(r["patch"], r["expert_id"]): r for r in self.rows(campaign, path)}
+                for r in incoming:
+                    if r["campaign"] != campaign:
+                        continue
+                    key = (str(r["patch"]), str(r["expert_id"]))
+                    there = held.get(key)
+                    if there and when(there.get("cleared_at"), there.get("checked_at")) \
+                            > when(r.get("cleared_at"), r.get("checked_at")):
+                        continue
+                    held[key] = {**r, "received_at": now}
+                self.write(path, self.table(CHECKED_COLUMNS, list(held.values())))
+        return [str(r["patch"]) for r in incoming]
 
 
 # ---------------------------------------------------------------------------
@@ -297,6 +380,91 @@ class EarthEngine:
 
 
 # ---------------------------------------------------------------------------
+# campaign files, for labellers on other computers
+# ---------------------------------------------------------------------------
+def file_id(campaign: str, folder: Path) -> str:
+    """The same for every file made for this campaign here, so a labeller who
+    opens a newer one finds the labels they already made."""
+    path = folder / f"{slug(campaign)}.id"
+    if not path.exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        write_atomic(path, secrets.token_hex(8))
+    return path.read_text(encoding="utf-8").strip()
+
+
+def campaign_file(config: Config, labels_dir: Path, outdir: Path | None = None) -> dict:
+    """Settings, points and assignments as one file. See app/js/campaign_file.js."""
+    outdir = outdir or APP / "batches"
+    campaign = config.campaign
+    if not campaign:
+        raise Problem("save the setup first: the campaign has no name yet")
+    index = outdir / "index.json"
+    listed = json.loads(index.read_text(encoding="utf-8"))["batches"] if index.exists() else []
+    held, warnings = [], []
+    for entry in listed:
+        path = outdir / str(entry.get("file"))
+        if entry.get("campaign") != campaign or not path.is_file():
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        # Baked images are separate files beside the batch and cannot travel in
+        # it. Without these keys the app reads the same evidence live.
+        if any(data.pop(k, None) for k in ("chips", "dense")):
+            warnings.append(f"{entry['batch_id']}: prepared images are not included, so "
+                            "they load from Earth Engine instead")
+        held.append({**entry, "data": data})
+    if not held and not config.on_map:
+        raise Problem("add your points first")
+    model = config.get("model_map", "url").strip()
+    if model and config.on_map and not model.startswith("https://"):
+        warnings.append("The model\u2019s map is on this computer, so labellers will not see it. "
+                        "Send them the file: they can open it themselves")
+    if held and len(config.expert_ids()) > 1 and not any(b.get("assigned") for b in held):
+        warnings.append("Every interpreter labels all the points. To split them, add the "
+                        "points again with \u201cShare them out between interpreters\u201d ticked")
+    layers = config.read().get("layers")
+    for layer in layers if isinstance(layers, list) else []:
+        url = str(layer.get("url") or "") if isinstance(layer, dict) else ""
+        if url and not re.match(r"https://", url):
+            warnings.append(f"The map \u201c{layer.get('name')}\u201d is on this computer, "
+                            "so labellers will not see it")
+    text = config.path.read_text(encoding="utf-8")
+    contents = json.dumps([text, held], sort_keys=True).encode()
+    return {"warnings": warnings, "collects": bool(config.get("backend", "sheet_url")),
+            "name": f"{slug(campaign)}.plotcall.json",
+            "file": {"plotcall_file": 1, "id": file_id(campaign, labels_dir),
+                     "version": hashlib.sha256(contents).hexdigest()[:8],
+                     "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                     "yaml": text, "batches": held}}
+
+
+def collect(files: list[dict], campaign: str, labels: Labels) -> dict:
+    """Exports sent back by labellers, into this campaign's own file. The newest
+    version of a label wins, so the same export can be added twice."""
+    rows = []
+    for f in files:
+        read = list(csv.DictReader(io.StringIO(f["text"].lstrip("\ufeff"))))
+        if not read or not set(KEY) <= set(read[0]):
+            raise Problem(f"{f['name']} is not a label export from PlotCall")
+        other = {r["campaign"] for r in read} - {campaign}
+        if other:
+            raise Problem(f"{f['name']} holds labels for \u201c{sorted(other)[0]}\u201d, "
+                          f"not \u201c{campaign}\u201d")
+        rows += [{k: v for k, v in r.items() if k} for r in read]
+    held = {tuple(r.get(k) or "" for k in KEY): r for r in labels.rows(campaign)}
+    newest: dict[tuple, dict] = {}
+    for r in rows:
+        key = tuple(r.get(k) or "" for k in KEY)
+        now = newest.get(key) or held.get(key)
+        if now is None or when(r.get("labelled_at")) > when(now.get("labelled_at")):
+            newest[key] = r
+    if newest:
+        labels.add(list(newest.values()))
+    return {"read": len(rows), "added": sum(k not in held for k in newest),
+            "updated": sum(k in held for k in newest),
+            "people": sorted({r["expert_id"] for r in rows})}
+
+
+# ---------------------------------------------------------------------------
 # the server
 # ---------------------------------------------------------------------------
 class Handler(SimpleHTTPRequestHandler):
@@ -361,6 +529,7 @@ class Handler(SimpleHTTPRequestHandler):
         url = urlparse(self.path)
         query = dict(parse_qsl(url.query))
         route = {"/config.js": self.get_config_js, "/plotcall.yaml": self.get_yaml,
+                 "/api/share": self.get_share,
                  "/api/status": self.get_status, "/api/labels": self.get_labels}.get(url.path)
         if route:
             route(query)
@@ -406,6 +575,12 @@ class Handler(SimpleHTTPRequestHandler):
             "earth_engine": {"ok": bool(ee.get("ok")), "project": ee.get("project", ""),
                              "error": ee.get("error", "")}})
 
+    def get_share(self, query):
+        try:
+            self.reply_json({"ok": True, **campaign_file(self.config, self.labels.folder)})
+        except Problem as err:
+            self.reply_json({"ok": False, "error": str(err)})
+
     def get_example(self, name):
         path = ROOT / "examples" / f"{name}.yaml"
         if not re.fullmatch(r"[a-z0-9-]+", name) or not path.exists():
@@ -418,14 +593,22 @@ class Handler(SimpleHTTPRequestHandler):
         if action == "ping":
             return self.reply_json({"ok": True, "service": "plotcall-local",
                                     "key": list(KEY), "dynamic_columns": True,
-                                    "token_required": False})
+                                    "map_labels": True, "token_required": False})
         if action == "ee_token":
             return self.reply_json(self.earth_engine.token())
-        rows = self.labels.rows(self.config.campaign) if self.config.campaign else []
+        # config.js can name another campaign than the YAML, and labels are filed
+        # under the name the page used.
+        campaign = query.get("campaign") or self.config.campaign
+        rows = self.labels.rows(campaign) if campaign else []
         here = [r for r in rows if not query.get("batch") or r.get("batch_id") == query["batch"]]
         if action == "mine":
-            return self.reply_json({"ok": True, "rows": [
-                r for r in here if r.get("expert_id") == query.get("expert", "")]})
+            who, answer = query.get("expert", ""), {}
+            if query.get("batch") == "map" and campaign:
+                here += self.labels.rows(campaign, self.labels.deleted_path(campaign))
+                answer["checked"] = [r for r in self.labels.rows(
+                    campaign, self.labels.checked_path(campaign)) if r.get("expert_id") == who]
+            return self.reply_json({"ok": True, **answer, "rows": [
+                r for r in here if r.get("expert_id") == who]})
         if action == "labelled":
             # WHO holds a point, never what they said: see Code.gs.
             return self.reply_json({"ok": True, "labelled": [
@@ -472,10 +655,14 @@ class Handler(SimpleHTTPRequestHandler):
             body = json.loads(raw)
             path = urlparse(self.path).path
             if path == "/api/labels":
-                self.reply_json({"ok": True, "accepted": self.labels.add(body.get("rows") or [])})
+                save = self.labels.check if body.get("action") == "checked" else self.labels.add
+                self.reply_json({"ok": True, "accepted": save(body.get("rows") or [])})
             elif path == "/api/config":
                 self.config.save(body["yaml"])
                 self.reply_json({"ok": True})
+            elif path == "/api/collect":
+                self.reply_json({"ok": True, **collect(body["files"], self.config.campaign,
+                                                       self.labels)})
             elif path == "/api/points":
                 self.reply_json({"ok": True, **add_points(
                     body["name"], body["text"], self.config,

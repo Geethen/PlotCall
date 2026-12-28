@@ -61,6 +61,9 @@
 
 var SHEET_NAME = 'labels';
 var LOG_NAME = 'activity';
+// The map mode's two: marks on areas looked over, and values too long for a cell.
+var CHECKED_NAME = 'checked';
+var LONG_NAME = 'long';
 
 /**
  * Shared secret, optional. A web app deployed with "Who has access: Anyone" is
@@ -106,6 +109,10 @@ var COLS = ['campaign', 'batch_id', 'point_id', 'lon', 'lat',
 // sheet's own header is the record of which exist, so the fixed block above
 // keeps its positions whatever a campaign calls its dates.
 var CLASS_COL = /^class_[A-Za-z0-9_]{1,40}$/;
+// What a label drawn on a map carries besides (mapper/src/label/store.ts). Also
+// added on the right, the first time one arrives.
+var MAP_COLS = ['epsg', 'cell_x', 'cell_y', 'year_shown', 'cell_mask',
+                'geometry', 'deleted_at'];
 
 /** Every column in the sheet, in order: COLS, then the ones added since.
  *  `rows` (a POST) may add more; call that form only under the write lock. */
@@ -118,7 +125,8 @@ function columns_(sh, rows) {
   var before = cols.length;
   (rows || []).forEach(function (r) {
     Object.keys(r).forEach(function (k) {
-      if (CLASS_COL.test(k) && cols.indexOf(k) < 0) cols.push(k);
+      if ((CLASS_COL.test(k) || MAP_COLS.indexOf(k) >= 0) && cols.indexOf(k) < 0)
+        cols.push(k);
     });
   });
   if (cols.length > before)
@@ -227,6 +235,123 @@ function saveIndex_(index, upTo) {
   }
 }
 
+// ── labels drawn on a map ───────────────────────────────────────────────────
+// Three things a labelled point never needs. A shape can be DELETED, and the
+// labeller's other computers must hear of it, so the row stays with `deleted_at`
+// set and `export` leaves it out. A delayed post must not undo a newer edit, so
+// the NEWEST wins. And a drawn outline can be longer than a cell holds (50,000
+// characters), so a long value is cut into the `long` sheet.
+var CHECKED_COLS = ['campaign', 'patch', 'block', 'run', 'expert_id', 'labeller',
+                    'checked_at', 'labels_at_check', 'cleared_at', 'received_at'];
+var LONG_COLS = ['key', 'column', 'revision', 'part', 'text'];
+var LONG_LIMIT = 45000;
+
+function isMapRow_(r) { return 'epsg' in r || 'deleted_at' in r; }
+
+/** When a row was last changed, in ms: deleted, else labelled. */
+function rowTime_(deleted, made) {
+  var t = Date.parse(deleted instanceof Date ? deleted.toISOString() : String(deleted || ''));
+  if (isNaN(t)) t = Date.parse(made instanceof Date ? made.toISOString() : String(made || ''));
+  return isNaN(t) ? -Infinity : t;
+}
+
+/** Stored as text (the leading apostrophe): Sheets would otherwise read a time
+ *  as a date, "-5" as a number and "=..." as a formula. */
+function asText_(v) {
+  if (v === undefined || v === null) return '';
+  return typeof v === 'string' && v !== '' ? "'" + v : v;
+}
+
+/** A map label's cells. A value too long for one goes to `longRows` in parts. */
+function mapValues_(r, cols, revision, longRows) {
+  return cols.map(function (c) {
+    var v = r[c];
+    if (typeof v !== 'string' || v.length <= LONG_LIMIT) return asText_(v);
+    var n = Math.ceil(v.length / LONG_LIMIT);
+    for (var p = 0; p < n; p++)
+      longRows.push([asText_(longKey_(r)), c, asText_(revision), p,
+                     "'" + v.slice(p * LONG_LIMIT, (p + 1) * LONG_LIMIT)]);
+    return "'@long:" + revision + ':' + n;
+  });
+}
+
+/** The label key as text a cell keeps intact (KEY_SEP is a NUL). */
+function longKey_(r) {
+  return JSON.stringify([r.campaign, r.batch_id, r.point_id, r.expert_id].map(String));
+}
+
+/** Put the long values of `recs` back together. A value with a part missing is
+ *  left blank rather than cut short: half an outline is a different outline. */
+function joinLong_(recs, held) {
+  var parts = held || null;
+  recs.forEach(function (rec) {
+    Object.keys(rec).forEach(function (c) {
+      var m = typeof rec[c] === 'string' && /^@long:(.*):(\d+)$/.exec(rec[c]);
+      if (!m) return;
+      if (!parts) parts = longParts_();
+      var got = parts[[longKey_(rec), c, m[1]].join(KEY_SEP)] || [], text = '';
+      for (var p = 0; p < Number(m[2]); p++) {
+        if (got[p] === undefined) { text = ''; break; }
+        text += got[p];
+      }
+      rec[c] = text;
+    });
+  });
+  return recs;
+}
+
+function longParts_() {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LONG_NAME), out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, LONG_COLS.length).getValues().forEach(function (d) {
+    var k = [d[0], d[1], d[2]].join(KEY_SEP);
+    (out[k] = out[k] || [])[Number(d[3])] = String(d[4]);
+  });
+  return out;
+}
+
+/** The time each stored row was last changed, by row number. Read only when a
+ *  map label is being saved. */
+function rowTimes_(sh, cols) {
+  var last = sh.getLastRow(), out = {};
+  if (last < 2) return out;
+  var gone = sh.getRange(2, cols.indexOf('deleted_at') + 1, last - 1, 1).getValues();
+  var made = sh.getRange(2, COL.labelled_at + 1, last - 1, 1).getValues();
+  for (var i = 0; i < last - 1; i++) out[i + 2] = rowTime_(gone[i][0], made[i][0]);
+  return out;
+}
+
+/** Marks on areas looked over: one row per campaign, area and expert. */
+function saveChecked_(rows, now) {
+  if (!rows.length) return [];
+  var sh = sheet_(CHECKED_NAME, CHECKED_COLS);
+  var held = {}, last = sh.getLastRow(), next = last + 1;
+  var keyOf = function (r) { return [r.campaign || '', r.patch || '', r.expert_id || ''].join(KEY_SEP); };
+  checkedRows_().forEach(function (r, i) {
+    held[keyOf(r)] = { row: i + 2, t: rowTime_(r.cleared_at, r.checked_at) };
+  });
+  rows.forEach(function (r) {
+    var key = keyOf(r), have = held[key], t = rowTime_(r.cleared_at, r.checked_at);
+    if (have && have.t > t) return;
+    r.received_at = now;
+    held[key] = { row: have ? have.row : next++, t: t };
+    sh.getRange(held[key].row, 1, 1, CHECKED_COLS.length)
+      .setValues([CHECKED_COLS.map(function (c) { return asText_(r[c]); })]);
+  });
+  return rows.map(function (r) { return r.patch; });
+}
+
+function checkedRows_() {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CHECKED_NAME);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, CHECKED_COLS.length).getValues()
+    .map(function (d) {
+      var o = {};
+      CHECKED_COLS.forEach(function (c, i) { o[c] = d[i]; });
+      return o;
+    });
+}
+
 function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
@@ -240,6 +365,11 @@ function doPost(e) {
     var body = JSON.parse(e.postData.contents);
     if (!tokenOk_(body.token))
       return json_({ ok: false, error: 'bad or missing token' });
+    if (body.action === 'checked') {
+      var marked = saveChecked_(body.rows || [], new Date().toISOString());
+      SpreadsheetApp.flush();
+      return json_({ ok: true, accepted: marked });
+    }
     if (body.action && body.action !== 'submit')
       return json_({ ok: false, error: 'unknown action ' + body.action });
 
@@ -247,26 +377,40 @@ function doPost(e) {
     if (!rows.length) return json_({ ok: true, accepted: [] });
 
     var sh = sheet_(SHEET_NAME, COLS);
-    var cols = columns_(sh, rows);
+    var onMap = rows.some(isMapRow_);
+    // A map label's columns arrive together, `deleted_at` included.
+    var cols = columns_(sh, onMap ? rows.concat([{ deleted_at: '' }]) : rows);
     var index = loadIndex_(sh);
     var nextRow = sh.getLastRow() + 1;
 
     var now = new Date().toISOString();
     var appended = [];
     var accepted = [];
+    var longRows = [], updates = [];
+    var times = onMap ? rowTimes_(sh, cols) : {};
     for (var j = 0; j < rows.length; j++) {
       var r = rows[j];
       r.received_at = now;
       if (Object.prototype.toString.call(r.flags) === '[object Array]')
         r.flags = r.flags.join('|');
-      var vals = cols.map(function (c) {
-        var v = r[c];
-        return (v === undefined || v === null) ? '' : v;
-      });
       var key = keyOf_(r);
       var at = index[key];
-      if (at) {
-        sh.getRange(at, 1, 1, cols.length).setValues([vals]);
+      if (isMapRow_(r)) {
+        // Older than what is held: accepted, because the sheet has something
+        // newer, which the sender gets back on its next `mine`.
+        var t = rowTime_(r.deleted_at, r.labelled_at);
+        if (at && times[at] > t) { accepted.push(r.point_id); continue; }
+        times[at || nextRow + appended.length] = t;
+      }
+      var vals = isMapRow_(r) ? mapValues_(r, cols, now + '#' + j, longRows)
+        : cols.map(function (c) {
+            var v = r[c];
+            return (v === undefined || v === null) ? '' : v;
+          });
+      if (at >= nextRow) {
+        appended[at - nextRow] = vals;      // twice in one POST: the later one
+      } else if (at) {
+        updates.push([at, vals]);
       } else {
         // Claim the row now so two rows in one POST that share a key -- a
         // re-save queued behind its own first save -- land on one row.
@@ -275,6 +419,15 @@ function doPost(e) {
       }
       accepted.push(r.point_id);
     }
+    // The parts first, so no row ever points at parts that are not there.
+    if (longRows.length) {
+      var lsh = sheet_(LONG_NAME, LONG_COLS);
+      lsh.getRange(lsh.getLastRow() + 1, 1, longRows.length, LONG_COLS.length)
+        .setValues(longRows);
+    }
+    updates.forEach(function (u) {
+      sh.getRange(u[0], 1, 1, cols.length).setValues([u[1]]);
+    });
     if (appended.length)
       sh.getRange(nextRow, 1, appended.length, cols.length).setValues(appended);
     saveIndex_(index, nextRow + appended.length - 1);
@@ -283,6 +436,8 @@ function doPost(e) {
     dropReadCaches_();
 
     logActivity_(body, rows.length);
+    // Sheets holds writes back; the next POST must see this one's rows.
+    SpreadsheetApp.flush();
     return json_({ ok: true, accepted: accepted, stored: rows.length });
   } catch (err) {
     return json_({ ok: false, error: String(err) });
@@ -724,6 +879,9 @@ function doGet(e) {
                    // The app refuses to send class columns other than 2018
                    // and 2024 to a script that does not say this.
                    dynamic_columns: true,
+                   // ...and the map mode sends nothing to one that does not
+                   // say this: it would drop the outlines without a word.
+                   map_labels: true,
                    token_required: !!SUBMIT_TOKEN,
                    ee_service_account: !!PropertiesService.getScriptProperties()
                      .getProperty(EE_KEY_PROP) });
@@ -736,7 +894,8 @@ function doGet(e) {
 
   var sh = sheet_(SHEET_NAME, COLS);
   var last = sh.getLastRow();
-  if (last < 2) return json_({ ok: true, batches: {}, labelled: [], rows: [] });
+  if (last < 2 && action !== 'mine')
+    return json_({ ok: true, batches: {}, labelled: [], rows: [] });
   var n = last - 1;
 
   if (action === 'labelled') {
@@ -757,27 +916,43 @@ function doGet(e) {
   }
 
   var cols = columns_(sh);
-  var data = sh.getRange(2, 1, n, cols.length).getValues();
+  var data = n ? sh.getRange(2, 1, n, cols.length).getValues() : [];
+  var GONE = cols.indexOf('deleted_at');
 
   if (action === 'mine') {
     // On expert_id, never on the display name: "Ann", "ann" and "Ann " are one
     // person and three strings, and a name filter silently returns 0 / 100.
     var who = String(e.parameter.expert || '');
-    var batch = e.parameter.batch;
+    var batch = e.parameter.batch, campaign = e.parameter.campaign;
     var mine = [];
     for (var q = 0; q < n; q++) {
       if (batch && data[q][COL.batch_id] !== batch) continue;
+      if (campaign && String(data[q][COL.campaign]) !== campaign) continue;
       if (String(data[q][COL.expert_id]) !== who) continue;
       var rec = {};
       for (var c = 0; c < cols.length; c++) rec[cols[c]] = data[q][c];
       mine.push(rec);
     }
-    return json_({ ok: true, rows: mine });
+    var out_ = { ok: true, rows: joinLong_(mine) };
+    if (batch === 'map')
+      out_.checked = checkedRows_().filter(function (r) {
+        return String(r.campaign) === campaign && String(r.expert_id) === who;
+      });
+    return json_(out_);
   }
 
   if (action === 'export') {
     var csv = [cols.join(',')];
+    var parts = null;                   // the long sheet, read once
     for (var m = 0; m < n; m++) {
+      if (GONE >= 0 && data[m][GONE]) continue;
+      if (data[m].some(function (v) { return typeof v === 'string' && v.indexOf('@long:') === 0; })) {
+        var whole = {};
+        cols.forEach(function (c, i) { whole[c] = data[m][i]; });
+        parts = parts || longParts_();
+        joinLong_([whole], parts);
+        data[m] = cols.map(function (c) { return whole[c]; });
+      }
       var cells = [];
       for (var k2 = 0; k2 < cols.length; k2++) {
         var v = data[m][k2];
@@ -794,6 +969,7 @@ function doGet(e) {
     var statusText = readCache_('status:' + last, function () {
       var out = {};
       for (var k = 0; k < n; k++) {
+        if (GONE >= 0 && data[k][GONE]) continue;
         var b = data[k][COL.batch_id] || '(none)';
         if (!out[b]) out[b] = { n: 0, change: 0, experts: {}, transitions: {} };
         out[b].n++;

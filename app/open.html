@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlotCall · open a campaign</title>
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="setup.css">
+<link rel="stylesheet" href="open.css">
+<script src="js/setup_flag.js"></script>
+</head>
+<body class="open">
+<!-- Where a labeller starts: drop the campaign file, pick a name. -->
+<main>
+  <img src="icon.svg" width="44" height="44" alt="">
+  <div id="page"></div>
+  <p id="said" class="bad" role="alert"></p>
+</main>
+<script src="vendor/js-yaml.min.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/campaign_file.js"></script>
+<script src="js/open.js"></script>
+</body>
+</html>

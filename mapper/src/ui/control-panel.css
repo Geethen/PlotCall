@@ -1,0 +1,102 @@
+/* The left (Embeddings) panel, made the same card as the two right-hand ones. Every rule is written against the
+   label.css tokens (both themes) and borrows from layers.css: the glass shell and radius of `.lp`, the
+   `.hdr`/`.card` section header of `#ctrl-right`, its pill select and its note. Chakra's own sliders, selects,
+   segmented controls and checkboxes stay (their behaviour is what was tested); only their surfaces are retinted. */
+.cp { position: absolute; top: 12px; left: 12px; z-index: 1000; width: min(var(--lpanel-w, 360px), calc(100% - 24px)); max-height: calc(100% - 24px);
+  display: flex; flex-direction: column; overflow: hidden;
+  font-family: "Google Sans", Roboto, Arial, sans-serif; font-size: 14px; color: var(--ink);
+  background: var(--glass); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge); border-radius: 28px; box-shadow: var(--shadow); }
+.cp button { font-family: inherit; }
+.cp-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px 20px; background: transparent; }
+.cp-title { flex: 1; display: flex; align-items: center; gap: 8px; border: none; background: none; padding: 0; color: inherit;
+  cursor: pointer; text-align: left; min-width: 0; }
+.cp-title .title { font-size: 22px; line-height: 1.2; font-weight: 600; letter-spacing: -.015em; }
+.cp-title .caret, .cp .hdr .caret { margin-left: auto; color: var(--muted); font-size: 12px; }
+.cp-title .caret { margin-left: 4px; }
+.cp-badge { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--warn);
+  background: var(--warnbg); border: 1px solid var(--warnline); border-radius: 4px; padding: 1px 5px; }
+.cp-pill { border: 1px solid var(--line-strong); background: var(--control); color: var(--muted); border-radius: 999px;
+  padding: 5px 11px; font-size: 12.5px; font-weight: 500; cursor: pointer; flex-shrink: 0; }
+.cp-pill:hover { background: var(--control-hover); }
+.cp-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 0 8px; }
+.cp-scroll[hidden], .cp-body[hidden] { display: none; }
+/* folded to its header, the panel is only as wide as the header: the map gets the rest */
+.cp:has(> .cp-scroll[hidden]) { width: auto; }
+
+.cp-sec { border-top: 1px solid var(--line); padding: 10px 20px 12px 20px; }
+.cp-hdr { display: flex; align-items: center; gap: 6px; min-height: 28px; margin-bottom: 2px; }
+.cp .hdr { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 28px; width: 100%; border: none; background: none;
+  padding: 0; font-size: 15.5px; font-weight: 500; color: inherit; text-align: left; cursor: pointer; user-select: none; }
+.cp-body { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+/* a section inside a section (the AlphaEarth group): no side padding of its own, a smaller header */
+.cp-sec .cp-sec { padding: 8px 0 4px 0; }
+.cp-sec .cp-sec .hdr { font-size: 13.5px; color: var(--muted); }
+.cp-hdr .cp-check { flex: 0 0 auto; }
+.cp-src { color: var(--faint); }
+
+/* one labelled control: the label and its CURRENT VALUE share a line, the control sits under them */
+.cp-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cp-row.off { opacity: .55; }
+.cp-lab { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cp-lab .name { display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; font-weight: 450; color: var(--ink); }
+.cp-lab .val { font-size: 13px; color: var(--accent); font-variant-numeric: tabular-nums; font-weight: 500; white-space: nowrap; }
+.cp-pair { display: grid; grid-template-columns: 1fr 96px; gap: 10px; }
+.cp-trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.cp-fit { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cp-line { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.cp-line b { color: var(--ink); font-weight: 500; }
+.cp-note { margin: 0; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.cp-note.warn { color: var(--warn); } .cp-note.err { color: var(--err); }
+.cp-note a, .cp-foot a { color: var(--accent); }
+.cp-foot { margin: 0; padding: 10px 20px 4px; border-top: 1px solid var(--line); font-size: 12px; color: var(--faint); }
+.cp-diag { display: flex; flex-direction: column; gap: 6px; }
+.cp-inline { display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; }
+
+/* Chakra's controls, retinted to the tokens */
+.cp select { border: 1px solid var(--line-strong); border-radius: 999px; background: var(--control); color: var(--ink);
+  font-family: inherit; font-size: 14px; }
+.cp select option { background: var(--surface); color: var(--ink); }
+.cp [data-scope="native-select"] { color: var(--muted); }
+.cp [data-scope="segment-group"][data-part="root"] { background: var(--tonal); border-radius: 999px; box-shadow: none; padding: 3px; }
+.cp [data-scope="segment-group"][data-part="indicator"] { background: var(--seg-on); border-radius: 999px; box-shadow: 0 1px 2px rgba(18,19,23,.10); }
+.cp [data-scope="segment-group"][data-part="item"] { color: var(--ink); font-size: 12.5px; border-radius: 999px; }
+.cp [data-scope="segment-group"][data-part="item"][data-state="checked"] { color: var(--accent); font-weight: 500; }
+.cp [data-scope="slider"][data-part="track"] { background: var(--tonal); }
+.cp [data-scope="slider"][data-part="range"] { background: var(--accent); }
+.cp [data-scope="slider"][data-part="thumb"] { background: var(--surface); border: 2px solid var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.cp [data-scope="checkbox"][data-part="control"] { border: 1px solid var(--line-strong); background: var(--control); border-radius: 5px; color: var(--surface); }
+.cp [data-scope="checkbox"][data-part="control"][data-state="checked"] { background: var(--faint); border-color: transparent; }
+.cp [data-scope="checkbox"][data-part="label"] { color: var(--ink); }
+.cp button[class*="chakra-button"], .cp .chakra-button { border: 1px solid var(--line-strong); background: var(--control); color: var(--ink); border-radius: 999px; }
+.cp .chakra-button:hover:not(:disabled) { background: var(--control-hover); }
+.cp .chakra-button:disabled { opacity: .45; }
+.cp input[type=range] { accent-color: var(--accent); }
+.cp-body [data-testid="patch-picker"] { gap: 10px; border: none; padding: 0; }
+
+/* Clusters mode: the swatches that pick which clusters count towards labels */
+.cp-swatches { display: flex; flex-wrap: wrap; gap: 4px; }
+.cp-swatch { width: 24px; height: 20px; border-radius: 3px; border: 2px solid transparent; font-size: 10px; line-height: 1;
+  color: #fff; text-shadow: 0 0 2px #000; cursor: pointer; opacity: 0.45; padding: 0; }
+.cp-swatch.on { opacity: 1; border-color: var(--fg, #fff); box-shadow: 0 0 0 1px #000; }
+
+/* COMPACT (laptop screens; the breakpoint is layers.css's): the same content in less room */
+@media (max-width: 1480px), (max-height: 820px) {
+  .cp { border-radius: 22px; font-size: 13px; }
+  .cp-head { padding: 8px 10px 6px 16px; }
+  .cp-title .title { font-size: 18px; }
+  .cp-pill { padding: 4px 9px; font-size: 12px; }
+  .cp-sec { padding: 8px 14px 10px 16px; }
+  .cp .hdr { font-size: 14px; min-height: 24px; }
+  .cp-sec .cp-sec .hdr { font-size: 12.5px; }
+  .cp-body { gap: 8px; }
+  .cp-lab .name, .cp-inline { font-size: 12.5px; }
+  .cp-lab .val, .cp-line { font-size: 12px; }
+  .cp-note { font-size: 12px; }
+}
+
+/* Five tools do not fit one line of a narrow panel: let them take two. */
+@media (max-width: 1480px), (max-height: 820px) {
+  .cp [data-testid="tool-picker"] [data-part="root"] { display: flex; flex-wrap: wrap; width: 100%; min-width: 0; height: auto; border-radius: 16px; }
+  .cp [data-testid="tool-picker"] [data-part="item"] { flex: 1 0 auto; padding-inline: 8px; }
+}

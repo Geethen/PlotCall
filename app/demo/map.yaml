@@ -1,0 +1,16 @@
+# The public demo of the map mode, no account needed. Opened by map_app.html?demo=map
+project:
+  campaign: demo-map
+  title: Improve a map
+  heading: PlotCall
+labelling:
+  mode: map
+  dates: [2018, 2024]
+classes:
+  - { id: nature,     name: Nature,     colour: "#2f9e44", hint: "forest, bog, heath, water, rock" }
+  - { id: cropland,   name: Cropland,   colour: "#f0a30a", hint: "ploughed, sown or planted for harvest" }
+  - { id: artificial, name: Artificial, colour: "#d6336c", hint: "buildings, roads, quarries, yards" }
+evidence:
+  wayback: true
+experts:
+  - { id: guest, name: Guest }

@@ -21,6 +21,28 @@ experts:
   - { id: e1, name: Ann }
 ```
 
+## Mode
+
+| `labelling.mode` | People | Use it for |
+| --- | --- | --- |
+| `points`, or left out | label one sampled point at a time | validation, area estimates |
+| `map` | draw on a map, next to a model's own map | [improving a model](guides/improve-a-map.md) |
+
+The map mode can also show the model's map from the start:
+
+```yaml
+labelling:
+  mode: map
+  dates: [2024]
+model_map:
+  url: layers/map_round1.tif     # leave out, and each person opens the file themselves
+  values:
+    - { value: 1, label: Forest, colour: "#1b7837" }
+    - { value: 2, label: Other,  colour: "#868e96" }
+```
+
+The file must have 10 m cells in a WGS 84 UTM projection. `values` says what each code means; PlotCall never guesses. In the map mode, Sentinel-2 chips, spectral signature and time series are not shown, and the letters V, B, Y, L and O are taken, so a class cannot use them as its `key`.
+
 ## Dates
 
 `labelling.dates` takes **one or two** dates.
@@ -138,6 +160,15 @@ Safe at any time: names, hints, colours, rules, evidence, layers, new people, ne
 Start a new campaign name instead if you change the dates, or remove or rename a class `id`. Old labels would no longer match the questions.
 
 A Google Sheet made before configurable dates needs the current `Code.gs`, deployed as a new version. The app checks this and holds the labels back until it is done.
+
+## Sending a campaign to labellers
+
+**Share with labellers** on the Setup page makes one file, `<campaign>.plotcall.json`, with the settings, the points and who labels which. A labeller opens it on [open.html](https://geethen.github.io/PlotCall/open.html), picks their name and starts. There is nothing for them to install or set up.
+
+- With `backend.sheet_url` set, their labels go to your Sheet. Without it, they press **Export** and send you the CSV; add it with **Add the labels they send back**.
+- After changing something, make the file again and send it. Labels already made stay.
+- Anyone who has the file can open the campaign, coordinates included.
+- Maps in `app/layers/` stay on your computer. Use a web address for maps that labellers should see.
 
 ## For developers
 

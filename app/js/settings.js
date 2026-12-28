@@ -38,6 +38,11 @@
   const TWO_DATE_FLAGS = ['transient_change'];
   //: Keys the app binds to something other than a class or a flag.
   const RESERVED = ['1', '2', '3', 'P'];
+  //: ...and what the map mode binds besides (mapper/src/label/keys.ts).
+  const RESERVED_MAP = ['V', 'B', 'Y', 'L', 'O'];
+  //: What a campaign labels: listed points one by one, or areas drawn on a map
+  //: with a model's help. Each is a page of its own.
+  const MODES = { points: 'label_app.html', map: 'map_app.html' };
   //: Home row for the first date, bottom row for the second, minus every flag
   //: key above -- G, K and M are flags, so they are not in either row.
   const AUTO_KEYS = ['ASDFHJL', 'ZXCVBN'];
@@ -67,10 +72,11 @@
 
   const TOP_KEYS = {
     project: ['campaign', 'title', 'heading', 'cribsheet_url', 'manifest'],
-    labelling: ['dates', 'ask_change_year'],
+    labelling: ['mode', 'dates', 'ask_change_year'],
     classes: null, rules: null, flags: null, layers: null, experts: null,
     evidence: ['wayback', 'spectral_signature', 'time_series', 'sentinel2_chips',
                'reference_maps', 'years'],
+    model_map: ['url', 'values'],
     backend: ['sheet_url', 'submit_token'],
     earth_engine: ['auth', 'project', 'client_id', 'token_url'],
     map: ['point_zoom']
@@ -157,6 +163,7 @@
     const project = block('project'), backend = block('backend');
     const ee = block('earth_engine'), map = block('map');
     const labelling = block('labelling'), evidence = block('evidence');
+    const modelMap = block('model_map');
     const set = (k, v) => { if (filled(v)) out[k] = v; };
 
     set('campaign', str(project.campaign).trim());
@@ -180,6 +187,12 @@
 
     if (filled(doc.experts)) out.experts = parseExperts(doc.experts, errors);
 
+    out.mode = filled(labelling.mode) ? str(labelling.mode) : 'points';
+    if (!(out.mode in MODES)) {
+      errors.push('labelling.mode: "' + out.mode + '" is not one of ' + Object.keys(MODES).join(', '));
+      out.mode = 'points';
+    }
+    if (filled(modelMap.url) || filled(modelMap.values)) out.modelMap = parseModelMap(modelMap, errors);
     out.dates = labelling.dates === undefined || labelling.dates === null
       ? DEFAULT_DATES : parseDates(labelling.dates, errors);
     const twoDates = out.dates.length > 1;
@@ -207,7 +220,7 @@
       else out.rules = doc.rules.map(str);
     }
     if (doc.classes !== undefined) {
-      const classes = parseClasses(doc.classes, flagIds, twoDates, errors);
+      const classes = parseClasses(doc.classes, flagIds, twoDates, errors, out.mode);
       if (classes) out.classes = classes;
     }
     if (doc.evidence !== undefined && doc.evidence !== null)
@@ -441,6 +454,24 @@
     }
   }
 
+  /** The model's own map in the map mode: where it is, and what its values mean. */
+  function parseModelMap(m, errors) {
+    const out = { url: str(m.url).trim(), values: [] };
+    if (/^[a-z][a-z0-9+.-]*:/i.test(out.url) && !/^https:\/\//i.test(out.url)
+        && !/^http:\/\/(localhost|127\.0\.0\.1)[:/]/i.test(out.url))
+      errors.push('model_map.url: must start with https://, or be a file beside the app');
+    if (filled(m.values)) {
+      out.values = parseValues(m.values, 'model_map', errors);
+      const seen = new Set();
+      for (const v of out.values) {
+        if (v.value < 0 || v.value > 254) errors.push('model_map.values: ' + v.value + ' is outside 0 to 254');
+        if (seen.has(v.value)) errors.push('model_map.values: ' + v.value + ' is listed twice');
+        seen.add(v.value);
+      }
+    }
+    return out;
+  }
+
   function parseValues(list, at, errors) {
     if (!Array.isArray(list)) { errors.push(at + '.values: expected a list'); return []; }
     return list.map((v, i) => {
@@ -454,13 +485,13 @@
     }).filter(Boolean);
   }
 
-  function parseClasses(list, flagIds, twoDates, errors) {
+  function parseClasses(list, flagIds, twoDates, errors, mode) {
     if (!Array.isArray(list) || list.length < 2) {
       errors.push('classes: expected a list of at least 2 classes');
       return null;
     }
     const taken = new Map();   // KEY -> what holds it
-    for (const r of RESERVED) taken.set(r, 'a built-in shortcut');
+    for (const r of mode === 'map' ? RESERVED.concat(RESERVED_MAP) : RESERVED) taken.set(r, 'a built-in shortcut');
     for (const f of flagIds) taken.set(FLAG_KEYS[f], 'the "' + f + '" flag');
     const ids = new Set(), css = new Set();
     const out = [];
@@ -539,6 +570,7 @@
   function demoSource(search) {
     const q = new URLSearchParams(search);
     if (q.get('preview') === '1') return { preview: true };
+    if (/^[a-z0-9]{8,40}$/.test(q.get('file') || '')) return { file: q.get('file') };
     const name = q.get('demo') || '';
     return /^[a-z0-9-]{1,40}$/.test(name) ? { url: 'demo/' + name + '.yaml', name } : null;
   }
@@ -552,9 +584,50 @@
       sheetUrl: '', submitToken: '' });
   }
 
+  /** The name a campaign's labels are stored under in this browser. Two studies
+   *  sent out as files may both be called "forest", on one site. */
+  function space(campaign, fileId) {
+    return fileId ? campaign + '~' + fileId : campaign;
+  }
+
+  /** A campaign opened from a file (js/campaign_file.js). Nothing of the site it
+   *  is opened on applies: not its Sheet, its people or its batches. */
+  function bootFile(win, id) {
+    let f = null;
+    try { f = JSON.parse(win.localStorage.getItem('plotcall:file:' + id) || 'null'); } catch (e) { /* below */ }
+    if (!f) {
+      win.LABEL_APP_CONFIG = {};
+      win.LABEL_APP_CONFIG_ERRORS = ['This browser does not have that campaign. Open its file again at '
+        + new URL('open.html', win.location.href).href];
+      return;
+    }
+    const parsed = parse(f.yaml, win.jsyaml);
+    win.LABEL_APP_CONFIG = Object.assign(parsed.config, { fileId: f.id, fileVersion: f.version,
+                                                          fileBatches: f.batches });
+    win.LABEL_APP_CONFIG_ERRORS = parsed.errors;
+  }
+
+  /** Each mode has its page, and a link to either opens the right one: the Setup
+   *  page, open.html and old bookmarks need not know which it is.
+   *  @return {boolean} true when the browser is on its way to the other page */
+  function toItsPage(win, mode) {
+    const here = /(label|map)_app\.html$/.exec(win.location.pathname);
+    const page = MODES[mode] || MODES.points;
+    if (!here || here[0] === page) return false;
+    win.location.replace(page + win.location.search + win.location.hash);
+    return true;
+  }
+
   function boot(win) {
+    read(win);
+    // Nothing on this page may start on settings meant for the other one.
+    if (toItsPage(win, win.LABEL_APP_CONFIG.mode)) win.PLOTCALL_LEAVING = true;
+  }
+
+  function read(win) {
     const legacy = win.LABEL_APP_CONFIG || {};
     const demo = demoSource(win.location.search);
+    if (demo && demo.file) return bootFile(win, demo.file);
     const errors = [];
     let parsed = { config: {}, errors: [] };
     try {
@@ -593,6 +666,6 @@
     win.LABEL_APP_CONFIG_ERRORS = errors.concat(parsed.errors);
   }
 
-  return { fromYaml, parse, merge, boot, demoSource, demoConfig, PREVIEW_KEY, cssName, parseWhen, FLAG_KEYS, AUTO_KEYS,
+  return { fromYaml, parse, merge, boot, demoSource, demoConfig, space, PREVIEW_KEY, cssName, parseWhen, MODES, FLAG_KEYS, AUTO_KEYS,
            STYLED, DEFAULT_DATES, ALL_EVIDENCE, REFERENCE_MAPS, LAYER_TYPES, REDUCERS };
 });

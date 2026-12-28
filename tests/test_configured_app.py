@@ -51,6 +51,9 @@ def site(tmp_path, browser, monkeypatch):
     real = plotcall.add_points
     monkeypatch.setattr(plotcall, "add_points",
                         lambda *a, **k: real(*a, **{**k, "outdir": batches}))
+    share = plotcall.campaign_file
+    monkeypatch.setattr(plotcall, "campaign_file",
+                        lambda config, labels: share(config, labels, batches))
     httpd = plotcall.make_server(config, 0, tmp_path / "labels")
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://localhost:{httpd.server_port}"
@@ -66,7 +69,7 @@ def site(tmp_path, browser, monkeypatch):
                 plotcall.add_points("p.csv", points, plotcall.Config(config))
 
         def open(self, page_name):
-            ctx = browser.new_context(bypass_csp=page_name.startswith("label_app"),
+            ctx = browser.new_context(bypass_csp=page_name.startswith(("label_app", "map_app", "open")),
                                       viewport={"width": 1400, "height": 900})
             contexts.append(ctx)
 
@@ -352,3 +355,131 @@ def test_a_batch_for_everyone_opens_for_a_returning_interpreter(site):
     page = site.open("label_app.html?expert=e1")
     page.wait_for_function("typeof S !== 'undefined' && S.batch")
     assert page.evaluate("S.batch.batch_id") == "demo-r1-001"
+
+
+TWO_PEOPLE = ONE_DATE.replace("[{id: e1, name: Ann}]", "[{id: e1, name: Ann}, {id: e2, name: Bo}]") \
+    + "backend: {sheet_url: 'https://sheet.example/exec'}\n"
+MANY = "id,lon,lat\n" + "".join(f"{i:03d},{10 + i / 100},60.0\n" for i in range(20))
+
+
+def shared(site, text):
+    """The campaign file, made with the button, and what the page said about it."""
+    page = site.open("setup.html")
+    page.wait_for_selector("#problems >> text=Saved.")
+    with page.expect_download() as got:
+        page.click("#make-file")
+    return page, Path(got.value.path()).read_bytes(), got.value.suggested_filename
+
+
+def choose(page, body, name="demo.plotcall.json"):
+    page.set_input_files("#file", files=[{"name": name, "mimeType": "application/json", "buffer": body}])
+
+
+def test_a_campaign_file_goes_out_and_the_labels_come_back(site):
+    no_sheet = TWO_PEOPLE.split("backend")[0]
+    site.configure(no_sheet, points=None)
+    plotcall.add_points("p.csv", MANY, plotcall.Config(site.folder / "plotcall.yaml"), split=True)
+    setup, body, name = shared(site, no_sheet)
+    assert name == "demo.plotcall.json"
+    for f in (site.folder / "batches").glob("*"):
+        f.unlink()                      # the labeller's site has none of this
+
+    page = site.open("open.html")
+    choose(page, body)
+    page.click("text=Bo")
+    page.wait_for_url("**/label_app.html?file=*")
+    page.wait_for_function("typeof S !== 'undefined' && S.points.length > 0")
+    assert page.evaluate("[Expert.id(), CFG.sheetUrl, CLASSES.length, S.points.length]") == ["e2", "", 2, 20]
+    demo_page(page)
+    label(page)
+    assert "+" in page.evaluate("Object.values(S.labels)[0].app_version")
+    page.reload()                       # and it is all still there tomorrow
+    page.wait_for_function("typeof S !== 'undefined' && Object.keys(S.labels).length === 1")
+    page.evaluate("hideLoading()")
+    with page.expect_download() as got:
+        page.evaluate("exportBatch()")
+    assert site.labels() == []
+
+    setup.set_input_files("#collect", files=[{"name": "bo.csv", "mimeType": "text/csv",
+                                              "buffer": Path(got.value.path()).read_bytes()}])
+    setup.wait_for_selector("text=1 new and 0 updated labels, from 1 person")
+    assert [r["expert_id"] for r in site.labels()] == ["e2"]
+    assert page.problems == [] and setup.problems == []
+
+
+def test_a_new_person_is_not_taken_for_the_last_one(site):
+    site.configure(TWO_PEOPLE)
+    _, body, _ = shared(site, TWO_PEOPLE)
+    page = site.open("open.html")
+    choose(page, body)
+    page.click("text=Ann")
+    page.wait_for_url("**/label_app.html?file=*")
+    page.goto(page.url.split("/label_app")[0] + "/open.html")
+    choose(page, body)
+    page.click("text=My name is not here")
+    page.wait_for_url("**/label_app.html?file=*")
+    demo_page(page)
+    assert page.evaluate("Expert.id()") != "e1"
+
+
+def test_a_file_uses_its_own_sheet_and_queue(site):
+    """Two studies called the same, opened on one site, stay apart."""
+    site.configure(TWO_PEOPLE)
+    _, body, _ = shared(site, TWO_PEOPLE)
+    f = json.loads(body)
+    other = {**f, "id": "b" * 16, "yaml": f["yaml"].replace("sheet.example", "other.example")}
+    page = site.open("open.html")
+    choose(page, body)
+    page.click("text=Ann")
+    page.wait_for_url("**/label_app.html?file=*")
+    demo_page(page)
+    label(page)
+    assert page.evaluate("Outbox.size()") == 1
+
+    page.goto(page.url.split("/label_app")[0] + "/open.html")
+    choose(page, json.dumps(other).encode())
+    page.click("text=Ann")
+    page.wait_for_url("**/label_app.html?file=bbbb*")
+    demo_page(page)
+    assert page.evaluate("[Outbox.size(), Object.keys(S.labels).length, CFG.sheetUrl]") \
+        == [0, 0, "https://other.example/exec"]
+
+
+def test_wrong_files_are_explained(site):
+    site.configure(ONE_DATE)
+    page = site.open("open.html")
+    for body, name, words in ((ONE_DATE, "plotcall.yaml", "settings file, without any points"),
+                              ("id,lon,lat\n", "p.csv", "not a PlotCall campaign file"),
+                              ('{"plotcall_file": 2}', "x.json", "newer PlotCall"),
+                              ('{"plotcall_file": 1, "id": "../x"}', "x.json", "damaged")):
+        choose(page, body.encode(), name)
+        page.wait_for_selector(f"#said >> text={words}")
+
+
+def test_a_campaign_file_dropped_on_the_app_opens(site):
+    site.configure(ONE_DATE)
+    _, body, _ = shared(site, ONE_DATE)
+    page = start(site)
+    page.evaluate("""text => { const t = new DataTransfer();
+        t.items.add(new File([text], 'x.json'));
+        window.dispatchEvent(new DragEvent('drop', { dataTransfer: t })); }""", body.decode())
+    page.wait_for_selector("text=Who are you?")
+
+
+def test_a_dropped_campaign_file_is_checked_first(site):
+    site.configure(ONE_DATE)
+    _, body, _ = shared(site, ONE_DATE)
+    f = json.loads(body)
+    page = start(site)
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    page.evaluate("f => CampaignFile.store(f)", f)
+    drop = """text => { const t = new DataTransfer();
+        t.items.add(new File([text], 'x.json'));
+        window.dispatchEvent(new DragEvent('drop', { dataTransfer: t })); }"""
+    page.evaluate(drop, json.dumps({**f, "created": "2020-01-01T00:00:00+00:00"}))
+    page.wait_for_timeout(500)
+    assert len(asked) == 1 and "newer version" in asked[0]
+    page.evaluate(drop, json.dumps({**f, "yaml": "classes: [{id: a}, {id: a}]"}))
+    page.wait_for_selector("text=This campaign file has a problem")
+    assert page.evaluate("id => CampaignFile.held(id).created", f["id"]) == f["created"]

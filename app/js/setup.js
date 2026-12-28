@@ -65,6 +65,7 @@
     if (!Array.isArray(doc.classes)) doc.classes = [{ id: 'class-1', name: '' }, { id: 'class-2', name: '' }];
     if (!doc.evidence) doc.evidence = { wayback: true, spectral_signature: true, time_series: 'dense',
                                         sentinel2_chips: true, reference_maps: true };
+    pointsSection = shareSection = null;        // they speak of points in one mode, areas in the other
     for (const k of ['layers', 'experts', 'rules']) if (!Array.isArray(doc[k])) doc[k] = [];
     draw();
   }
@@ -77,8 +78,8 @@
   function draw() {
     // A redraw must not close what somebody has open.
     const open = new Set([...document.querySelectorAll('details[id][open]')].map(d => d.id));
-    $('form').replaceChildren(...overridden(), question(), classes(), evidence(), layers(),
-                              people(), points(), advanced());
+    $('form').replaceChildren(...overridden(), ...[question(), classes(), modelMap(), evidence(), layers(),
+                              people(), points(), share(), advanced()].filter(Boolean));
     for (const d of document.querySelectorAll('details[id]')) if (open.has(d.id)) d.open = true;
     refresh();
   }
@@ -98,6 +99,47 @@
     return set.length ? [h('p', { class: 'notice' }, 'config.js also sets the '
       + set.map(([k]) => NAMES[k]).join(', ') + ', and it wins. Changing '
       + (set.length > 1 ? 'those' : 'that') + ' here has no effect until you empty config.js.')] : [];
+  }
+
+  const onMap = () => block('labelling').mode === 'map';
+
+  /** Which of the two apps this campaign opens. */
+  function mode() {
+    const lab = block('labelling');
+    const kind = (value, label, note) => h('label', {},
+      h('input', { type: 'radio', name: 'mode', value, checked: onMap() === (value === 'map'), disabled: locked(),
+        onchange: () => {
+          if (value === 'map') lab.mode = 'map'; else delete lab.mode;
+          pointsSection = shareSection = null;            // it asks for areas in one, points in the other
+          draw();
+          document.querySelector('[name="mode"]:checked').focus();
+        } }), h('b', {}, label), h('small', {}, note));
+    return h('div', { class: 'choice' },
+      kind('points', 'Label points', 'For validation and area estimates. One sampled point at a time'),
+      kind('map', 'Improve a map', 'For training a model. Correct its map by drawing where it is wrong'));
+  }
+
+  /** One line per class of a raster: "10, Tree cover, #006400". */
+  const valuesField = (label, obj) => field(label, h('textarea', {
+    value: (Array.isArray(obj.values) ? obj.values : []).map(v => [v.value, text(v.label), v.colour].join(', ')).join('\n'),
+    placeholder: '10, Tree cover, #006400',
+    oninput: e => {
+      const rows = e.target.value.split('\n').filter(s => s.trim()).map(line => {
+        const p = line.split(',').map(s => s.trim());
+        return { value: p[0] === '' ? '' : Number(p[0]), label: p.slice(1, -1).join(', '),
+                 colour: p.length > 1 ? p[p.length - 1] : '' };
+      });
+      put(obj, 'values', rows.length ? rows : '');
+    } }));
+
+  function modelMap() {
+    if (!onMap()) return null;
+    const m = block('model_map');
+    return section('The model’s map', 'optional',
+      help('A GeoTIFF with one class per 10 m pixel, in a UTM projection. To open it for everyone on this computer, put it in '
+        + 'app/layers/ and write layers/map.tif. Leave the address empty, and each person opens the file themselves.'),
+      field('Address', input(m, 'url', { id: 'model-url', placeholder: 'layers/map.tif or https://…/map.tif' })),
+      valuesField('What its values mean, one line per class: value, name, #colour. Not needed with a QGIS style file (.qml), chosen together with the map', m));
   }
 
   function question() {
@@ -138,6 +180,7 @@
       h('div', { class: 'grid' },
         field('Short name, no spaces', input(p, 'campaign', { id: 'campaign', disabled: locked(), placeholder: 'oslo-2024' })),
         field('Title', input(p, 'title', { placeholder: 'Land cover in Oslo' }))),
+      mode(),
       h('div', { class: 'choice' }, kind(1, 'One date', 'What is here?'),
         kind(2, 'Two dates', 'What changed?')),
       h('div', { class: 'grid' }, lab.dates.map((d, i) => one(i))),
@@ -232,9 +275,9 @@
       h('h3', {}, 'From Earth Engine'),
       h('p', { class: 'help', id: 'ee-status' }, eeStatus()),
       h('div', { class: 'tiles' },
-        toggle('sentinel2_chips', 'Sentinel-2 chips', 'One small image a year'),
-        toggle('spectral_signature', 'Spectral signature', 'Reflectance by band'),
-        tile('Time series', 'NDVI, NDMI and NBR', series !== 'off',
+        onMap() ? null : toggle('sentinel2_chips', 'Sentinel-2 chips', 'One small image a year'),
+        onMap() ? null : toggle('spectral_signature', 'Spectral signature', 'Reflectance by band'),
+        onMap() ? null : tile('Time series', 'NDVI, NDMI and NBR', series !== 'off',
           v => { ev.time_series = v ? 'annual' : 'off'; draw(); }, { id: 'ev-series' },
           series === 'off' ? null : select([['annual', 'One value a year'], ['dense', 'Every clear image']],
             series, v => put(ev, 'time_series', v))),
@@ -247,7 +290,7 @@
           $('ev-maps').checked = on.size > 0;
           refresh();
         })),
-        field('Years covered by the Sentinel-2 evidence', input(ev, 'years', { placeholder: '2017-2025' }))));
+        onMap() ? null : field('Years covered by the Sentinel-2 evidence', input(ev, 'years', { placeholder: '2017-2025' }))));
   }
 
   const LAYER_NAMES = { gee_image: 'Earth Engine image', gee_collection: 'Earth Engine collection',
@@ -272,8 +315,6 @@
     const card = (l, i) => {
       const gee = text(l.type).startsWith('gee_');
       const raster = gee || l.type === 'cog';
-      const values = (Array.isArray(l.values) ? l.values : [])
-        .map(v => [v.value, text(v.label), v.colour].join(', ')).join('\n');
       const palette = Array.isArray(l.palette) ? l.palette.join(', ') : text(l.palette);
       return h('div', { class: 'layer' },
         h('div', { class: 'row' },
@@ -299,16 +340,7 @@
           field('Palette', h('input', { value: palette, placeholder: '#ffffe5, #004529',
             oninput: e => put(l, 'palette', e.target.value.split(',').map(s => s.trim()).filter(Boolean).length
               ? e.target.value.split(',').map(s => s.trim()).filter(Boolean) : '') }))) : null,
-        raster ? field('Or, for a class map, one line per class: value, name, #colour', h('textarea', {
-          value: values, placeholder: '10, Tree cover, #006400',
-          oninput: e => {
-            const rows = e.target.value.split('\n').filter(s => s.trim()).map(line => {
-              const p = line.split(',').map(s => s.trim());
-              return { value: p[0] === '' ? '' : Number(p[0]), label: p.slice(1, -1).join(', '),
-                       colour: p.length > 1 ? p[p.length - 1] : '' };
-            });
-            put(l, 'values', rows.length ? rows : '');
-          } })) : null,
+        raster ? valuesField('Or, for a class map, one line per class: value, name, #colour', l) : null,
         l.type === 'gee_collection'
           ? check('One layer for each label date', 'Uses the images from that year', l.per_date === true,
               v => put(l, 'per_date', v || '')) : null,
@@ -347,7 +379,8 @@
   }
 
   function makePoints() {
-    if (!status.local) return section('Points', null,
+    const map = onMap(), what = map ? 'Areas to look over' : 'Points', note = map ? 'optional' : null;
+    if (!status.local) return section(what, note,
       help('This page cannot store points. ',
         h('a', { href: DOCS + 'guides/run-locally.md' }, 'Run PlotCall on your computer'),
         ' to add your own. "Try it" uses example points.'));
@@ -369,18 +402,63 @@
         per_batch: Number(size.value) || 100, split: split.checked, double_frac: 0.1, replace: replace.checked });
       add.disabled = false;
       if (!r.ok) return tell(r.error, 'bad');
-      tell(r.points + ' points added in ' + r.batches + (r.batches === 1 ? ' batch. ' : ' batches. '), 'good');
-      said.append(h('a', { href: 'label_app.html?batch=' + encodeURIComponent('batches/' + r.first) }, 'Label them'));
-    } }, 'Add points');
-    return section('Points', null,
+      tell(r.points + (map ? ' areas' : ' points') + ' added in ' + r.batches + (r.batches === 1 ? ' batch. ' : ' batches. '), 'good');
+      said.append(h('a', { href: 'label_app.html?batch=' + encodeURIComponent('batches/' + r.first) }, map ? 'Open the map' : 'Label them'));
+    } }, map ? 'Add areas' : 'Add points');
+    return section(what, note,
+      map ? help('Each point is the middle of a 5 km square that people step through. Without any, they move around freely.') : null,
       help('A CSV with columns ', h('code', {}, 'id, lon, lat'), ' in degrees, or GeoJSON. From R: ',
         h('code', {}, 'st_transform(x, 4326)'), ', then ', h('code', {}, 'write.csv(…, row.names = FALSE)'), '.'),
       h('div', { class: 'row' }, file, add), said,
       h('details', { class: 'more', id: 'points-more' }, h('summary', {}, 'Batches and sharing'),
-        field('Points per batch', size),
-        h('label', { class: 'check' }, split, h('span', {}, 'Share the points out between interpreters',
+        map ? null : field('Points per batch', size),
+        h('label', { class: 'check' }, split, h('span', {}, 'Share them out between interpreters',
           h('small', {}, 'One in ten is read twice, to measure agreement. Otherwise everyone labels all of them'))),
         h('label', { class: 'check' }, replace, h('span', {}, 'Hide this campaign’s earlier batches'))));
+  }
+
+  let shareSection = null;
+
+  /** Kept across redraws for the same reason as the points. */
+  function share() {
+    if (!status.local) return null;
+    return shareSection || (shareSection = makeShare());
+  }
+
+  const OPEN_PAGE = 'https://geethen.github.io/PlotCall/open.html';
+
+  function makeShare() {
+    const said = h('div', { role: 'status', id: 'share-said' });
+    const tell = (...kids) => said.replaceChildren(...kids);
+    const make = h('button', { type: 'button', id: 'make-file', onclick: async () => {
+      if (yaml() !== savedText && !(await save()))
+        return tell(h('p', { class: 'bad' }, 'Fix the settings listed at the bottom first.'));
+      const r = await fetch('api/share').then(x => x.json())
+        .catch(() => ({ ok: false, error: 'PlotCall is not answering. Is it still running in the terminal?' }));
+      if (!r.ok) return tell(h('p', { class: 'bad' }, r.error[0].toUpperCase() + r.error.slice(1) + '.'));
+      download(JSON.stringify(r.file), r.name, 'application/json');
+      tell(h('p', { class: 'good' }, r.name + ' is in your downloads. Send it with this address:'),
+        h('p', {}, h('a', { href: OPEN_PAGE, target: '_blank', rel: 'noopener' }, OPEN_PAGE)),
+        h('p', { class: 'help' }, 'They open the page, choose the file and pick their name. '
+          + (r.collects ? 'Labels go to your Google Sheet.' : 'When done, they press Export and send you the CSV.')
+          + ' Anyone with the file can open the campaign.'),
+        r.warnings.length ? h('ul', { class: 'help' }, r.warnings.map(w => h('li', {}, w + '.'))) : '');
+    } }, 'Make the campaign file');
+    const back = h('input', { type: 'file', id: 'collect', accept: '.csv', multiple: true, onchange: async e => {
+      const files = await Promise.all([...e.target.files].map(async f => ({ name: f.name, text: await f.text() })));
+      e.target.value = '';
+      if (!files.length) return;
+      const r = await post('api/collect', { files });
+      if (!r.ok) return tell(h('p', { class: 'bad' }, r.error + '.'));
+      await readStatus(); draw();
+      tell(h('p', { class: 'good' }, r.added + ' new and ' + r.updated + ' updated labels, from '
+        + r.people.length + (r.people.length === 1 ? ' person' : ' people') + '.'),
+        h('p', { class: 'help' }, 'All labels are in ' + status.labels_file));
+    } });
+    return section('Share with labellers', 'optional',
+      help('One file with these settings, the ' + (onMap() ? 'areas' : 'points') + ' and who labels which. Labellers skip this page.'),
+      h('div', { class: 'row' }, make,
+        h('label', { class: 'link' }, 'Add the labels they send back', back)), said);
   }
 
   function advanced() {
@@ -434,8 +512,9 @@
     };
     const dates = config.dates || [], cls = config.classes || [];
     const e = config.evidence || C.ALL_EVIDENCE;
-    const shown = ['High-resolution', e.wayback && 'Archive', e.chips && 'Sentinel-2 chips',
-      e.spectral && 'Spectral signature', e.series !== 'off' && (e.series === 'dense' ? 'Dense time series' : 'Annual time series'),
+    const points = config.mode !== 'map';
+    const shown = ['High-resolution', !points && 'Model map', !points && 'Satellite embeddings', e.wayback && 'Archive', points && e.chips && 'Sentinel-2 chips',
+      points && e.spectral && 'Spectral signature', points && e.series !== 'off' && (e.series === 'dense' ? 'Dense time series' : 'Annual time series'),
       e.maps.length && (e.maps.length + (e.maps.length === 1 ? ' reference map' : ' reference maps'))]
       .concat((config.layers || []).map(l => l.name)).filter(Boolean);
     $('preview').replaceChildren(...dates.flatMap((d, i) => [say('h4', 'Land cover in ' + d.label),
@@ -495,10 +574,11 @@
     localStorage.setItem(C.PREVIEW_KEY, yaml());
     window.open('label_app.html?preview=1', 'plotcall-preview');
   });
-  $('download').addEventListener('click', () => {
-    const a = h('a', { href: URL.createObjectURL(new Blob([yaml()], { type: 'text/yaml' })), download: 'plotcall.yaml' });
-    a.click(); URL.revokeObjectURL(a.href);
-  });
+  function download(contents, name, type) {
+    const a = h('a', { href: URL.createObjectURL(new Blob([contents], { type })), download: name });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  $('download').addEventListener('click', () => download(yaml(), 'plotcall.yaml', 'text/yaml'));
   function tryLoad(t) {
     try { load(t); } catch (err) {
       $('problems').replaceChildren(h('ul', {}, h('li', {}, 'Could not read that file: ' + err.message)));

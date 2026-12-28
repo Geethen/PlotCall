@@ -28,7 +28,9 @@ try {
 // --- 2. MapLibre fallback -------------------------------------------------
 // The fallback, and only the fallback: if the local copy is not there,
 // maplibregl is undefined and the CDN gets one chance before buildMap() runs.
-if (typeof maplibregl === 'undefined') {
+// The map mode bundles its own copy and says so with `data-own-map`.
+if (typeof maplibregl === 'undefined'
+    && !(document.currentScript && 'ownMap' in document.currentScript.dataset)) {
   // Subresource integrity, because this is a third-party script entering a
   // page that carries the submit token. Both digests are of the files in
   // app/vendor/, which are byte-identical to what unpkg serves for 4.7.1 --

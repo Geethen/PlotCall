@@ -22,6 +22,8 @@ on:
       - 'tests/test_local_server.py'
       - 'tests/test_apps_script.py'
       - 'tests/test_configured_app.py'
+      - 'tests/test_map_mode.py'
+      - 'mapper/**'
       - 'plotcall.py'
       - 'examples/**'
       - '.github/workflows/tests.yml'
@@ -43,6 +45,8 @@ on:
       - 'tests/test_local_server.py'
       - 'tests/test_apps_script.py'
       - 'tests/test_configured_app.py'
+      - 'tests/test_map_mode.py'
+      - 'mapper/**'
       - 'plotcall.py'
       - 'examples/**'
       - '.github/workflows/tests.yml'
@@ -156,8 +160,29 @@ jobs:
                  tests/test_label_cell.py tests/test_label_rounds.py \
                  tests/test_label_batches.py tests/test_settings.py \
                  tests/test_local_server.py tests/test_apps_script.py \
-                 tests/test_configured_app.py -q --tb=short | tee result.txt
+                 tests/test_configured_app.py tests/test_map_mode.py -q --tb=short | tee result.txt
           if grep -qE '^[0-9]+ skipped' result.txt; then
             echo "::error::every test skipped -- chromium or node did not install"
+            exit 1
+          fi
+
+  # app/map/ is built from mapper/ and committed, so that nobody who only uses
+  # PlotCall needs Node. This is what keeps the two the same.
+  mapper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Type-check and build the map mode
+        working-directory: mapper
+        run: npm ci && npm run typecheck && npm run build
+      - name: The committed build is this source
+        run: |
+          if [[ -n "$(git status --porcelain app/map app/map_app.html)" ]]; then
+            git status --short app/map app/map_app.html
+            echo "::error::run 'npm run build' in mapper/ and commit app/map"
             exit 1
           fi

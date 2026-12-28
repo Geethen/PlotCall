@@ -17,7 +17,14 @@
 
 ---
 
-PlotCall is a browser application for independent visual interpretation of land cover at a fixed Sentinel-2 cell. The included protocol asks a reader to classify the same 10 m cell in 2018 and 2024, producing an endpoint-to-endpoint transition label.
+PlotCall has two modes. You choose one when you set up a campaign:
+
+| | **Label points** | **Improve a map** |
+| --- | --- | --- |
+| People | interpret sampled points, one 10 m cell at a time | draw on a map where a model is wrong |
+| Use it for | validation and design-based area estimates | training data, round after round ([guide](docs/guides/improve-a-map.md)) |
+
+The rest of this page is mostly about the first. PlotCall is a browser application for independent visual interpretation of land cover at a fixed Sentinel-2 cell. The included protocol asks a reader to classify the same 10 m cell in 2018 and 2024, producing an endpoint-to-endpoint transition label.
 
 The repository contains the static application, batch builders, optional evidence builders, a Google Sheets backend, and tools for summarising completed rounds.
 
@@ -100,7 +107,7 @@ uv run --extra bake earthengine set_project YOUR-PROJECT
 uv run --extra bake plotcall.py
 ```
 
-To collect labels from several people, [attach a Google Sheet](docs/guides/google-sheet-backend.md) and [publish the app](docs/guides/publish-github-pages.md).
+To hand a campaign to labellers, press **Share with labellers** on the Setup page and send them the file: they [open it](https://geethen.github.io/PlotCall/open.html), pick their name and start. To collect their labels automatically, [attach a Google Sheet](docs/guides/google-sheet-backend.md) and [publish the app](docs/guides/publish-github-pages.md).
 
 <p align="right"><a href="#contents">↑ back to contents</a></p>
 
@@ -112,6 +119,7 @@ These guides walk through the steps that need a Google or GitHub account, writte
 | --- | --- |
 | [Run PlotCall on your own computer](docs/guides/run-locally.md) | You want to try the app, build batches or bake evidence |
 | [Configuring PlotCall](docs/configuration.md) | You want your own classes, dates, evidence or map layers |
+| [Improve a map with your corrections](docs/guides/improve-a-map.md) | You have a classified map and want better training data |
 | [Prepare your points from R or Earth Engine](docs/guides/prepare-points.md) | You have sample points and need batches. Covers coordinate traps and private columns |
 | [Set up the Google Sheet backend](docs/guides/google-sheet-backend.md) | Several people label at once. Covers keeping the Sheet to a few people and a stable `/exec` URL |
 | [Earth Engine without labeller sign-in](docs/guides/gee-service-account.md) | Labellers should see Earth Engine layers with no Google popup. Covers the service account, roles and key handling |

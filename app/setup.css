@@ -138,3 +138,7 @@ a.primary { background: var(--fill); border-color: var(--fill); color: var(--on-
 input[type=file] { flex: 1 1 0; min-width: 0; color: var(--muted); }
 input[type=file]::file-selector-button { font: inherit; color: var(--ink); padding: 7px 15px; margin-right: 12px;
   border: 1px solid var(--line-strong); border-radius: 999px; background: transparent; cursor: pointer; }
+.open .add { margin-right: 14px; }
+#share-said a { color: var(--accent); }
+#share-said p { margin: 8px 0; overflow-wrap: anywhere; }
+.row > .link { margin-left: 8px; }

@@ -1,0 +1,14 @@
+/* open.html, on top of setup.css. */
+body.open { display: grid; place-items: center; min-height: 100vh; padding: 24px 20px; }
+body.open main { display: block; width: 100%; max-width: 480px; padding: 0; }
+body.open h1 { font-size: 26px; margin: 12px 0 4px; }
+.drop { display: block; border: 1.5px dashed var(--line-strong); border-radius: 20px; background: var(--card);
+  padding: 34px 20px; margin: 18px 0; text-align: center; cursor: pointer; }
+.drop:hover, .dragging .drop { border-color: var(--accent); background: var(--accentbg); }
+.drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.drop:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.drop b { display: block; font-weight: 500; font-size: 17px; }
+.pick { display: flex; width: 100%; justify-content: space-between; gap: 12px; align-items: baseline;
+  border-radius: 14px; border-color: var(--line); background: var(--card); padding: 13px 18px; margin: 0 0 8px;
+  text-align: left; white-space: normal; }
+.pick small { color: var(--muted); }

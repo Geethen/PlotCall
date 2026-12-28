@@ -4,3 +4,7 @@
 * text=auto eol=lf
 *.png binary
 *.jpg binary
+*.onnx binary
+*.wasm binary
+# Built from mapper/: not worth reading in a diff.
+app/map/** linguist-generated -diff

@@ -1,0 +1,53 @@
+/* The drawing-tools toolbar and the box tool. Every colour is a label.css token (both themes). */
+#draw-tools {
+  position: absolute; top: 16px; z-index: 5;
+  right: calc(var(--rpanel-w, clamp(268px, 23.75vw, 380px)) + 36px + var(--ctrl-w, 300px) + 10px);
+  display: flex; gap: 0; padding: 3px;
+  background: var(--glass-2); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge); border-radius: 12px; box-shadow: var(--shadow);
+}
+#draw-tools button {
+  width: 34px; height: 34px; padding: 0; display: grid; place-items: center; cursor: pointer;
+  border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted);
+}
+#draw-tools button + button { margin-left: 2px; }
+#draw-tools button:hover { background: var(--control-hover); color: var(--ink); }
+#draw-tools button.on { background: var(--accentbg); border-color: var(--accentline); color: var(--accent); }
+#draw-tools svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#draw-tools svg .dot { fill: currentColor; stroke: none; }
+
+/* ── the box tool: a DOM rectangle over the map, geo-anchored (App.tsx keeps its lon/lat bounds) ── */
+/* z 2: under the panels and the Map controls card (3), over the map */
+#box-tool { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+#box-tool .bx { position: absolute; box-sizing: border-box; pointer-events: auto; cursor: move; touch-action: none;
+  border: 2px solid #ffeb00; background: rgba(255,235,0,.10); }
+#box-tool .bx.big { border-color: var(--err); background: rgba(179,38,30,.12); }
+#box-tool .h { position: absolute; touch-action: none; }
+#box-tool .h.n, #box-tool .h.s { left: 8px; right: 8px; height: 12px; cursor: ns-resize; }
+#box-tool .h.e, #box-tool .h.w { top: 8px; bottom: 8px; width: 12px; cursor: ew-resize; }
+#box-tool .h.n { top: -7px; } #box-tool .h.s { bottom: -7px; }
+#box-tool .h.e { right: -7px; } #box-tool .h.w { left: -7px; }
+#box-tool .h.c { width: 14px; height: 14px; background: #fff; border: 2px solid #111; border-radius: 3px; }
+#box-tool .h.ne { top: -8px; right: -8px; cursor: nesw-resize; }
+#box-tool .h.sw { bottom: -8px; left: -8px; cursor: nesw-resize; }
+#box-tool .h.nw { top: -8px; left: -8px; cursor: nwse-resize; }
+#box-tool .h.se { bottom: -8px; right: -8px; cursor: nwse-resize; }
+#box-tool .bar { position: absolute; pointer-events: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 8px 6px 12px; border-radius: 999px; font-size: 12.5px; color: var(--ink); white-space: nowrap;
+  background: var(--glass-2); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge); box-shadow: var(--shadow); font-family: "Google Sans", Roboto, Arial, sans-serif; }
+#box-tool .bar .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+#box-tool .bar .n.err { color: var(--err); }
+#box-tool .bar button { border: 1px solid var(--line-strong); background: var(--control); color: var(--ink);
+  border-radius: 999px; padding: 4px 11px; font-size: 12px; cursor: pointer; font-family: inherit; }
+#box-tool .bar button:hover:not(:disabled) { background: var(--control-hover); }
+#box-tool .bar button.go { background: var(--btn-fill); color: var(--btn-ink); border-color: transparent; }
+#box-tool .bar button:disabled { opacity: .45; cursor: default; }
+#box-tool .bar kbd { font-size: 11px; padding: 0 4px; background: transparent; }
+
+/* Space: "layers hidden" */
+#hidden-pill, #labels-hidden-pill { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; cursor: pointer;
+  padding: 5px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 500; letter-spacing: .01em;
+  background: rgba(17,17,17,.78); color: #fff; font-family: "Google Sans", Roboto, Arial, sans-serif; opacity: .92; }
+#hidden-pill kbd, #labels-hidden-pill kbd { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.3); color: #fff; font-size: 11.5px; }
+#draw-tools .sep { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--line-strong); }

@@ -1,0 +1,7 @@
+html { background: #e9e9e7; color-scheme: light; }
+html[data-theme="dark"] { background: #1a1a18; color-scheme: dark; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+#root { width: 100vw; height: 100vh; }
+#root.config-errors { height: auto; width: auto; max-width: 640px; margin: 10vh auto; padding: 0 20px; line-height: 1.5; }
+#root.config-errors h1 { font-size: 22px; }
+html[data-theme="dark"] #root.config-errors { color: #eee; }
