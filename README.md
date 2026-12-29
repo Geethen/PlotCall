@@ -43,9 +43,9 @@ These features improve consistency and auditability. They do not make visual lab
 
 ## What it looks like
 
-![PlotCall interpretation view: an Esri World Imagery basemap with the yellow 10 m label square at the centre, the call panel on the right and the annual Sentinel-2 filmstrip along the bottom](docs/screenshots/interpretation-view.jpg)
+![PlotCall interpretation view: an Esri World Imagery basemap with the yellow 10 m label square at the centre, the folded map controls beside it and the call panel on the right](docs/screenshots/interpretation-view.jpg)
 
-The interpretation view. The **yellow square** is the Sentinel-2 cell being classified; the white square is a 100 m scale guide, and a dashed 5 km square gives landscape context. Neither is the labelled unit. The strip along the bottom is one clear Sentinel-2 image per year for that cell, and the panel on the right carries the two class calls.
+The interpretation view. The **yellow square** is the Sentinel-2 cell being classified; the white square is a 100 m scale guide, and a dashed 5 km square gives landscape context. Neither is the labelled unit. The panel on the right carries the two class calls. When a batch has Sentinel-2 images, a strip along the bottom shows one clear image per year.
 
 | | |
 | --- | --- |
@@ -53,14 +53,14 @@ The interpretation view. The **yellow square** is the Sentinel-2 cell being clas
 | **The two endpoint years, side by side.** Archive imagery is stepped by release date, snapped to the two target years, and compared under a draggable divider. | **One clear image per year.** Any year can be enlarged and stepped through; the strip and its display stretch are baked into the batch, so it loads without Earth Engine. |
 | [![The call panel: land cover in 2018 and 2024, interpretation flags, required confidence, notes and the derived transition](docs/screenshots/call-panel.png)](docs/screenshots/call-panel.png) | [![Spectral profile by year and a vegetation index series with every observation plotted](docs/screenshots/evidence-charts.png)](docs/screenshots/evidence-charts.png) |
 | **The call.** Two independent class calls, image-quality and interpretation flags, a required confidence, free-text notes, and the transition the app derives from the two years. | **Sentinel-2 measurements for the cell.** Reflectance by wavelength, one line per year, and NDVI, NDMI or NBR through time, with every clear observation optionally plotted behind the annual points. |
-| [![Auxiliary land-cover products listed with their own year ranges](docs/screenshots/auxiliary-maps.png)](docs/screenshots/auxiliary-maps.png) | [![Map controls: basemap selector, the three map guides and the Earth Engine section](docs/screenshots/map-controls.png)](docs/screenshots/map-controls.png) |
-| **Existing maps, last and folded away.** Other classifications are supporting evidence, not ground truth, so they sit below the imagery, and each row states the years it actually covers. | **Map controls.** Basemap choice, the three drawn guides, optional Earth Engine reference layers, and the batch, export and sync controls. |
+| [![Auxiliary land-cover products listed with their own year ranges](docs/screenshots/auxiliary-maps.png)](docs/screenshots/auxiliary-maps.png) | [![Map controls: basemap selector, the three map guides and the reference layers](docs/screenshots/map-controls.png)](docs/screenshots/map-controls.png) |
+| **Existing maps, last and folded away.** Other classifications are supporting evidence, not ground truth, so they sit below the imagery, and each row states the years it actually covers. | **Map controls.** Basemap choice, the three drawn guides, optional reference layers, and the batch, export and sync controls. |
 
 ![The opening brief: what to classify, the three class definitions and the six steps of the protocol](docs/screenshots/brief.jpg)
 
 The brief opens the session and states the unit, the legend and the keys. Calibration batches with agreed reference interpretations run before real labelling.
 
-Screenshots show a labelling round with baked evidence. The bundled demo batch is smaller and has no baked sidecars, so its filmstrip and charts fall back to live Earth Engine.
+Most screenshots show the [public demo](https://geethen.github.io/PlotCall/demo/). The filmstrip, the charts and the existing maps come from an earlier labelling round with evidence prepared in advance; the demo has none, so it does not show them.
 
 ## How it fits together
 

@@ -11,7 +11,7 @@ hide: [navigation]
 
 The demo needs no account or installation, and nothing you label in it is sent anywhere.
 
-![The labelling view: imagery with a yellow 10 m square at the centre, the answer panel on the right and one Sentinel-2 image per year along the bottom](screenshots/interpretation-view.jpg)
+![The labelling view: imagery with a yellow 10 m square at the centre, the folded map controls beside it and the answer panel on the right](screenshots/interpretation-view.jpg)
 
 ## Two ways to use it
 

@@ -2,6 +2,8 @@ cff-version: 1.2.0
 title: "PlotCall: blind, pixel-exact visual interpretation of land cover in the browser"
 message: "If you use PlotCall, please cite it using these details, with the version or commit you used."
 type: software
+version: 0.1.0
+date-released: 2026-12-29
 authors:
   - given-names: Geethen
     family-names: Singh
