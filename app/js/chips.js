@@ -14,12 +14,12 @@
 // this file whole.
 //
 // `chipStretch()` is deliberately NOT here: it reads `S.batch` and `chipVis`,
-// which is app state, so it stays in app.js and is a free global to the one
+// which is app state, so it stays in filmstrip.js and is a free global to the one
 // function here that calls it. In the browser that resolves exactly as it did
 // when this was one file; in node the test supplies it. That seam is the only
 // thing standing between this file and being pure.
 //
-// A CLASSIC SCRIPT, loaded before app.js.
+// A CLASSIC SCRIPT, loaded before core.js.
 
 // ── the vis scheme: three-band mixes and single-index ramps ─────────────────
 // The scheme is ONE setting with two kinds of member, and it drives four

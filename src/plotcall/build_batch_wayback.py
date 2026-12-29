@@ -25,7 +25,7 @@ describes the batch's campaign. Pass --dates and --zoom otherwise.
 
 THE RECIPE MUST NOT DRIFT
 -------------------------
-Everything here is a function in app/js/app.js, in Python, and
+Everything here is a function in app/js/wayback.js, in Python, and
 tests/test_wayback_bake.py runs the JS in node against it:
 
 * ``ordered_for_expert``  = ``orderedForExpert`` (+ ``seedFrom``/``rngFrom``),
@@ -61,13 +61,13 @@ import yaml
 
 from .project_paths import CONFIG
 
-VERSION = "wbm1"                    # app.js WB_BAKE_VERSION
+VERSION = "wbm1"                    # wayback.js WB_BAKE_VERSION
 WAYBACK_CONFIG_URL = ("https://s3-us-west-2.amazonaws.com/"
                       "config.maptiles.arcgis.com/waybackconfig.json")
 TARGETS = ("2018-07-01", "2024-07-01")   # DEFAULT_DATES in settings.js
 ZOOM = 15                           # CFG.pointZoom
-LOCAL_Z = 15                        # app.js WB_LOCAL_Z
-LOCAL_HOPS = 14                     # app.js WB_LOCAL_HOPS
+LOCAL_Z = 15                        # wayback.js WB_LOCAL_Z
+LOCAL_HOPS = 14                     # wayback.js WB_LOCAL_HOPS
 OUT_FIELDS = "SRC_DATE,SRC_DATE2,NICE_DESC,SRC_DESC,SRC_RES,SAMP_RES"
 UA = {"User-Agent": "PlotCall-bake/1"}
 

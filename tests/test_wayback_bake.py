@@ -25,7 +25,7 @@ ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 
 from plotcall import build_batch_wayback as bw  # noqa: E402
-from test_wayback_meta import (BASE, INDIA_2018, NODE, OSLO_2018_FINER_ONLY,  # noqa: E402
+from test_wayback_meta import (APP_SOURCE, BASE, INDIA_2018, NODE, OSLO_2018_FINER_ONLY,  # noqa: E402
                                OSLO_2024, ARCTIC, _fn, _run)
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="node not installed")
@@ -215,7 +215,7 @@ def test_the_batch_parser_keeps_the_bake():
     """`normalisePoints` and `KNOWN` are allow-lists: a key not named is dropped
     without a word, and the bake would silently do nothing."""
     assert "wayback:" in _fn("normalisePoints")
-    src = (ROOT / "app" / "js" / "app.js").read_text(encoding="utf-8")
+    src = APP_SOURCE
     known = src[src.index("const KNOWN = new Set("):]
     assert "'wayback'" in known[:known.index(");")]
     assert bw.VERSION in src, "WB_BAKE_VERSION and VERSION must agree"
@@ -302,6 +302,6 @@ def test_the_look_ahead_walks_what_the_point_change_will_ask_for():
     pre = _fn("wbPrefetchPoint")
     assert "wbLocalReleases(pt" in pre and "wbBestRelease(view" in pre
     assert "{ low: true }" in pre
-    assert "wbBestRelease(wb.view" in (ROOT / "app" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "wbBestRelease(wb.view" in APP_SOURCE
     assert "wbPrefetchQueue(nextOutstandingPoints(WB_PREFETCH_AHEAD))" in \
         _fn("prefetchAhead")

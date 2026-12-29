@@ -19,14 +19,20 @@ Report what the command printed, including skipped tests. A skipped test has che
 | --- | --- | --- |
 | Label cell: what a label refers to | `src/plotcall/label_cell.py`, `app/js/cell.js`, `mapper/src/label/cell.ts` | `test_label_cell.py` |
 | Points to batches, and what stays hidden | `src/plotcall/build_label_batches.py` | `test_label_batches.py` |
-| Labelling app | `app/js/app.js`, `app/label_app.html` | `test_label_app.py` |
+| Labelling app | `app/js/`, `app/label_app.html` | `test_label_app.py` |
+| What a reader sees before saving | `app/js/blinding.js`, `app/js/calibration.js` | `test_label_app.py` |
 | Settings | `app/js/settings.js` | `test_settings.py`, `test_configured_app.py` |
 | Storage | `src/plotcall/server.py`, `app/apps_script/Code.gs` | `test_local_server.py`, `test_apps_script.py` |
 | Reports | `src/plotcall/label_rounds.py` | `test_label_rounds.py`, `test_worked_example.py` |
-| Evidence | `src/plotcall/build_batch_*.py`, `app/js/chips.js` | `test_chip_ramp.py`, `test_wayback_*.py` |
+| Evidence | `src/plotcall/build_batch_*.py`, `app/js/chips.js`, `app/js/filmstrip.js`, `app/js/wayback.js` | `test_chip_ramp.py`, `test_wayback_*.py` |
 | Map mode | `mapper/` (source), `app/map/` (built, never edited by hand) | `test_map_mode.py` |
 
-`app/js/app.js` is very long. Search it; do not read it from the top. Put new, separable code in its own file under `app/js/`.
+The files in `app/js/` are classic scripts that share one global scope. The first lines of each say what it is for, and `app/label_app.html` sets the order.
+
+- A function may use one from a later file, but nothing may call it while the page loads.
+- A new file needs a `<script>` line in `app/label_app.html`.
+- A test fails when a file passes 1,400 lines. Split it by subject; do not raise the limit.
+- After moving or renaming a function, run `node tools/check_names.mjs` (it needs `npm ci` in `mapper/`). It finds names that no file defines.
 
 ## Rules
 

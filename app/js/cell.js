@@ -13,7 +13,7 @@
 // `require()`s this file and calls the same functions the browser calls,
 // because of the export at the foot.
 //
-// A CLASSIC SCRIPT, loaded before app.js, so these names are globals there
+// A CLASSIC SCRIPT, loaded before core.js, so these names are globals there
 // exactly as they were when this was one file.
 
 // The edge of the unit being labelled, in metres. The original sampling called

@@ -26,6 +26,7 @@ No version has been released yet, so earlier changes are grouped by date.
 
 ### Changed
 
+- The labelling app's code is split from one file into 21, by subject. Nothing changes for readers, except that the app does not start if one of its files fails to load, and says so. If you host the app yourself, upload the whole `app/` folder.
 - **Extra columns in a points file are hidden until the reader has saved.** Before, they were shown at once, so a column such as `model_class` gave the model's answer away. To show one from the start, start its name with `show_`, for example `show_slope`.
 - In round reports, a sample whose readers disagree is shared equally between their answers, so the yields in a channel never add up to more than 100%.
 - Annual Sentinel-2 values are read on the label cell's own UTM grid. Before, they could come from a neighbouring pixel. The evidence version is now `ev3`.
@@ -36,6 +37,7 @@ No version has been released yet, so earlier changes are grouped by date.
 
 ### Fixed
 
+- The published site no longer mixes old and new files in the minutes after an update.
 - Round reports count the points with a change call in each batch. Before, a point that two readers both called a change counted twice.
 - The page header no longer says how a batch was selected, for example "uncertainty channel".
 - A model's `prior` and `conformal_set` from a points file are shown only after the save, as intended.

@@ -3839,6 +3839,37 @@ def test_a_link_to_a_point_this_batch_does_not_have_still_opens(browser, server)
         ctx.close()
 
 
+def app_files() -> list[str]:
+    return re.findall(r'<script src="(js/[^"]+)"',
+                      (APP_DIR / "label_app.html").read_text(encoding="utf-8"))
+
+
+def test_the_app_stays_in_small_files():
+    """It was one file of 9,600 lines, which nobody could review. Split a file by
+    subject when it gets near the limit; do not raise the limit."""
+    lines = {f: len((APP_DIR / f).read_text(encoding="utf-8").splitlines())
+             for f in app_files()}
+    assert {f: n for f, n in lines.items() if n > 1400} == {}
+
+
+@pytest.mark.parametrize("missing", ["js/blinding.js", "js/core.js", "js/settings.js"])
+def test_the_app_does_not_start_with_a_file_missing(browser, server, missing):
+    """The rest would still run, and a reader could label without the part that
+    hides the model's answer."""
+    base, _ = server
+    ctx = browser.new_context()
+    page = ctx.new_page()
+    page.route(f"**/{missing}*", lambda route: route.abort())
+    try:
+        page.goto(f"{base}/label_app.html", wait_until="load")
+        page.wait_for_function(
+            "document.getElementById('loading-msg').textContent.includes('did not load completely')")
+        assert page.evaluate("typeof map === 'undefined' || !map")
+        assert page.is_visible("#loading")
+    finally:
+        ctx.close()
+
+
 def test_the_square_drawn_is_the_sentinel_pixel(browser, server):
     """`s2Cell` in the page against `label_cell.cell` in Python — the same
     check `tests/test_label_cell.py` runs in node, but through the app's own

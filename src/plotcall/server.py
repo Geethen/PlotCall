@@ -688,12 +688,18 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply_json({"ok": False, "error": f"could not write to disk: {err}"}, 500)
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    #: Connections that may wait. The default, 5, is fewer than two tabs open at
+    #: once, and Windows refuses the rest.
+    request_queue_size = 64
+
+
 def make_server(config_path: Path, port: int, labels_dir: Path) -> ThreadingHTTPServer:
     config = Config(config_path)
     handler = type("PlotCallHandler", (Handler,), {
         "config": config, "labels": Labels(labels_dir), "earth_engine": EarthEngine(config)})
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
-    server.daemon_threads = True
+    server = Server(("127.0.0.1", port), handler)
     return server
 
 

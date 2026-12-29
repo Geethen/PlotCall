@@ -11,7 +11,7 @@
 // Same recipe as the bake: `s2Chip`'s growing-season median, at the 10 m pixel.
 // It writes the same shape as `point.evidence.t`, so the charts cannot tell.
 //
-// A CLASSIC SCRIPT, loaded before app.js; everything below runs after it.
+// A CLASSIC SCRIPT, loaded before core.js; everything below runs after it.
 
 const liveTimelines = new Map();     // chipScope(p) -> timeline
 
