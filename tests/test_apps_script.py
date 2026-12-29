@@ -163,3 +163,20 @@ def test_audit_columns_never_land_on_a_campaigns_own_columns():
     assert old["class_2020"] == "forest" and old["blind_transition"] == ""
     assert (new["class_2020"], new["assigned"], new["blind_transition"],
             new["mismatch_reason"]) == ("water", "forest", "water", "ambiguous")
+
+
+def test_labelled_answers_for_one_campaign():
+    rows = [label("p1"), label("p2", campaign="other", expert_id="e2")]
+    ask = {"action": "labelled", "batch": "b1"}
+    out = run([{"rows": rows[:1]}, {"rows": rows[1:]}, {**ask, "campaign": "demo"}, ask])["out"]
+    assert out[2]["labelled"] == [{"point_id": "p1", "expert_id": "e1"}]
+    assert len(out[3]["labelled"]) == 2                 # an app from before this asks as it did
+
+
+def test_an_empty_sheet_exports_its_header():
+    assert run([{"action": "export"}])["out"][0].startswith("campaign,batch_id,point_id")
+
+
+def test_the_calibration_stage_gets_a_column():
+    got = run([{"rows": [label(calibration=1, stage="qualify")]}])["grid"]
+    assert got[0][-1] == "stage" and got[1][-1] == "qualify"

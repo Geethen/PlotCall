@@ -543,8 +543,9 @@ def test_csv_ids_are_not_coerced_to_numbers(browser, server):
         assert points[0]["lon"] == 10.5
         # a blank score is absent, not a real zero
         assert points[1].get("score") is None
-        # unknown columns reach the interpreter as context
-        assert points[0]["meta"]["stratum"] == "bare"
+        # an unknown column waits for the save: it might be the model's answer
+        assert points[0]["meta"] == {}
+        assert points[0]["meta_after"]["stratum"] == "bare"
     finally:
         ctx.close()
 
@@ -4655,5 +4656,122 @@ def test_a_failed_lookup_says_so_and_retries(browser, server):
         page.wait_for_function(
             "document.getElementById('wb-meta').textContent.includes('2017-03-01')",
             timeout=20000)
+    finally:
+        ctx.close()
+
+
+# ---------------------------------------------------------------------------
+# label integrity
+# ---------------------------------------------------------------------------
+def test_nothing_on_the_page_hints_at_the_answer_before_the_save(browser, server):
+    """The whole page, not the elements known to hold a hint: the batch line named
+    the channel for months while the tests looked at the badge."""
+    base, _ = server
+    page, ctx = open_app(browser, base, who="vic", batch="/solo-hints.json")
+    try:
+        page.evaluate("""adoptBatch(parseBatch(JSON.stringify({
+            batch_id: 'hints', campaign: 'test-campaign', channel: 'uncertainty',
+            points: [{ id: 'h0', lon: 10, lat: 60, channel: 'uncertainty', rank: 1, score: 0.123,
+                       model_class: 'zz-forest', show_slope: '12-degrees',
+                       prior: '{"zz-built": 0.9}', conformal_set: '["zz-crop"]' },
+                     { id: 'h1', lon: 10.1, lat: 60 }] }), 'hints.json'))""")
+        page.wait_for_timeout(300)
+        text = page.evaluate("document.body.textContent")
+        assert "12-degrees" in text
+        shown = page.evaluate("document.body.innerText")
+        for hint in ("zz-", "uncertainty", "0.123"):
+            assert hint not in shown, hint
+        assert "zz-" not in text
+        label_here(page)
+        page.evaluate("goTo(0)")
+        page.wait_for_timeout(200)
+        after = page.evaluate("document.body.textContent")
+        assert "zz-forest" in after and "zz-built" in after and "zz-crop" in after
+    finally:
+        ctx.close()
+
+
+def test_two_tabs_share_one_queue(browser, server):
+    base, sheet = server
+    one, ctx = open_app(browser, base, who="ann", batch="/solo-tabs.json")
+    try:
+        sheet.fail = True
+        two = ctx.new_page()
+        two.goto(one.url + "&expert=ann", wait_until="load")   # a shared link names nobody
+        two.wait_for_function("typeof S !== 'undefined' && S.points.length > 0")
+        two.evaluate("hideLoading()")
+        for page, at in ((one, 0), (two, 1)):
+            page.evaluate(f"goTo({at})")
+            label_here(page)
+            page.evaluate("flushLabels()")
+        kept = "Object.keys(JSON.parse(localStorage.getItem(Outbox.KEY))).length"
+        assert two.evaluate(kept) == 2
+        assert two.evaluate("Object.keys(LS.load(S.batch.batch_id)).sort()") == ["tabs000", "tabs001"]
+        # and a tab sends what the other one left behind
+        sheet.fail = False
+        two.close()
+        one.evaluate("syncNow()")
+        one.wait_for_function("Outbox.size() === 0", timeout=15000)
+        assert {k[2] for k in sheet.rows if k[1] == "tabs"} == {"tabs000", "tabs001"}
+    finally:
+        sheet.fail = False
+        ctx.close()
+
+
+def test_a_label_the_browser_cannot_store_is_not_called_saved(browser, server):
+    base, sheet = server
+    page, ctx = open_app(browser, base, who="ann", batch="/solo-full.json")
+    try:
+        sheet.fail = True
+        page.evaluate("""() => { Storage.prototype.setItem = () => {
+            throw new DOMException('full', 'QuotaExceededError'); }; }""")
+        label_here(page)
+        assert "could not store" in page.text_content("#toast")
+        # still held in this tab, and still sent once the Sheet answers
+        assert page.evaluate("Outbox.refresh() && Outbox.size()") == 1
+        sheet.fail = False
+        page.evaluate("syncNow()")
+        page.wait_for_function("Outbox.size() === 0", timeout=15000)
+    finally:
+        sheet.fail = False
+        ctx.close()
+
+
+def test_the_calibration_stage_is_saved_and_reported(browser, server, tmp_path, capsys):
+    base, sheet = server
+    page, ctx = open_app(browser, base, who="kim", batch="/calq.json")
+    try:
+        label_here(page)
+        assert page.evaluate("Object.values(S.labels)[0].stage") == "qualify"
+        text = page.evaluate("toCSV(Object.values(S.labels))")
+    finally:
+        ctx.close()
+    sys.path.insert(0, str(APP_DIR.parent / "src"))
+    import label_rounds
+    path = tmp_path / "export.csv"
+    path.write_text(text)
+    label_rounds.report(label_rounds.dedupe(label_rounds.read_files([path])))
+    out = capsys.readouterr().out
+    assert "calibration (qualification): 1 rows" in out and "no qualification rows" not in out
+
+
+def test_another_campaigns_labels_stay_out(browser, server):
+    """Same Sheet, same batch and point ids, another campaign."""
+    base, sheet = server
+    for campaign, point in (("other-campaign", "mix000"), ("test-campaign", "mix001")):
+        sheet.seed(campaign=campaign, batch_id="mix", point_id=point, expert_id="ann",
+                   class_2018="Nature", class_2024="Nature", transition="Nature -> Nature",
+                   is_change=0, confidence=2, labelled_at="2026-08-26T09:00:00Z")
+    page, ctx = open_app(browser, base, who="ann", batch="/solo-mix.json")
+    try:
+        page.wait_for_function("Object.keys(S.labels).length > 0", timeout=15000)
+        assert page.evaluate("Object.keys(S.labels)") == ["mix001"]
+        got = page.evaluate("""() => {
+            const rows = Object.values(S.labels);
+            const csv = toCSV([{...rows[0], campaign: 'other-campaign', point_id: 'mix002'}]);
+            return importLabels(parseCSV(csv)); }""")
+        assert (got["elsewhere"], got["queued"]) == (1, 0)
+        assert page.evaluate("Object.keys(S.labels)") == ["mix001"]
+        assert page.evaluate("parseCSV('')") == []
     finally:
         ctx.close()

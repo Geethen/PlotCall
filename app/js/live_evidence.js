@@ -44,7 +44,9 @@ function ensureLiveTimeline(p) {
     let ask;
     try {
       ask = s2Chip(p, year, box, CHIP_SCENE_CAP).reduceRegion({
-        reducer: ee.Reducer.first(), geometry: pt, scale: 10 });
+        reducer: ee.Reducer.first(), geometry: pt, scale: 10,
+        // A median has no grid of its own; without this it is read on a lon/lat one.
+        crs: 'EPSG:' + utmEpsg(p.lon, p.lat) });
     } catch (err) { settle(null, err); return; }
     ask.evaluate(settle);
 

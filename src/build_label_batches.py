@@ -29,7 +29,7 @@ from pathlib import Path
 import pandas as pd
 
 import label_cell
-from project_paths import REPO_ROOT, project_data_dir
+from project_paths import REPO_ROOT
 
 BATCH_DIR = REPO_ROOT / "app" / "batches"
 
@@ -47,12 +47,16 @@ def show(path: Path) -> str:
         return str(path)
 
 
-#: Columns the app understands directly. Other candidate fields become ``meta``
-#: shown in the "about this location" table. ``rank`` and ``score`` stay hidden
-#: until a call is saved so they cannot bias the interpretation.
+#: Columns the app understands directly. Any other column stays hidden until the
+#: reader has saved a call, like ``rank`` and ``score``: the builder cannot tell
+#: ``slope`` from ``model_class``, and a model's answer seen first is an anchor.
+#: A column named ``show_slope`` is shown from the start, as ``slope``.
 FIRST_CLASS = ("id", "lon", "lat", "channel", "rank", "score", "cell_km",
                "reference", "primary_expert", "required_readers",
-               "assigned", "assigned_note")
+               "assigned", "assigned_note", "prior", "conformal_set")
+SHOW_PREFIX = "show_"
+#: Model outputs the app draws itself, after the save. JSON in a text column.
+MODEL_COLUMNS = {"prior": dict, "conformal_set": list}
 
 #: Fraction of every batch that receives a deliberate second reading. Keeping
 #: this in the batch file makes the assignment reliable offline and measurable.
@@ -244,8 +248,22 @@ def assignment_counts(points: list[dict]) -> dict[str, int]:
     return counts
 
 
+def model_output(value: object, kind: type) -> object | None:
+    """A model column as the app needs it, or None when it is something else."""
+    if isinstance(value, kind):
+        return value
+    try:
+        got = json.loads(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return got if isinstance(got, kind) else None
+
+
 def to_points(frame: pd.DataFrame, channel: str | None) -> list[dict]:
-    """One app-shaped point per row, with unknown columns folded into ``meta``.
+    """One app-shaped point per row.
+
+    Columns named ``show_...`` become ``meta``, which the reader sees at once.
+    Other unknown columns become ``meta_after``, which waits for the save.
 
     ``reference`` is deliberately first-class rather than metadata: ``meta`` is
     rendered next to the buttons, and a calibration answer shown before the call
@@ -254,8 +272,8 @@ def to_points(frame: pd.DataFrame, channel: str | None) -> list[dict]:
     extra = [c for c in frame.columns if c not in FIRST_CLASS]
     points = []
     for rank, (_, row) in enumerate(frame.iterrows(), start=1):
-        meta = {c: row[c] for c in extra
-                if pd.notna(row[c]) and str(row[c]) != ""}
+        filled = {c: (float(row[c]) if isinstance(row[c], (int, float)) else str(row[c]))
+                  for c in extra if pd.notna(row[c]) and str(row[c]) != ""}
         point = {
             "id": str(row["id"]),
             "lon": float(row["lon"]),
@@ -266,8 +284,10 @@ def to_points(frame: pd.DataFrame, channel: str | None) -> list[dict]:
                     and pd.notna(row.get("rank")) else rank,
             "cell_km": float(row["cell_km"]) if "cell_km" in frame.columns
                        and pd.notna(row.get("cell_km")) else 5.0,
-            "meta": {k: (float(v) if isinstance(v, (int, float)) else str(v))
-                     for k, v in meta.items()},
+            "meta": {c.removeprefix(SHOW_PREFIX): v for c, v in filled.items()
+                     if c.startswith(SHOW_PREFIX)},
+            "meta_after": {c: v for c, v in filled.items()
+                           if not c.startswith(SHOW_PREFIX)},
             # THE UNIT BEING LABELLED, baked so the app draws the same square
             # the builders reduce over. `label_cell.utm_epsg` and not the draw's
             # own `meta.epsg`: the app computes this cell for a file dropped on
@@ -279,6 +299,13 @@ def to_points(frame: pd.DataFrame, channel: str | None) -> list[dict]:
             point["score"] = float(row["score"])
         if "reference" in frame.columns and pd.notna(row.get("reference")):
             point["reference"] = str(row["reference"])
+        for column, kind in MODEL_COLUMNS.items():
+            if column in frame.columns:
+                got = model_output(row[column], kind)
+                if got is not None:
+                    point[column] = got
+                elif not isinstance(row[column], (dict, list)) and pd.notna(row[column]):
+                    point["meta_after"][column] = str(row[column])
         # The label(s) already on file, shown only after the reader's own call.
         # Several, where earlier readers disagreed, are separated by `|`.
         if "assigned" in frame.columns and pd.notna(row.get("assigned")):
@@ -526,9 +553,10 @@ def main() -> None:
         frame = frame.rename(columns={args.assigned_col: "assigned"})
         frame = frame.loc[frame["assigned"].notna()
                           & (frame["assigned"].astype(str).str.strip() != "")].copy()
-        # A table of earlier labels also holds their classes and notes, and other
-        # columns are shown beside the point. Any of them would give it away.
-        dropped = [c for c in frame.columns if c not in FIRST_CLASS]
+        # A table of earlier labels also holds their classes and notes. Those have
+        # no use here, and one marked to be shown would give the label away.
+        dropped = [c for c in frame.columns
+                   if c not in FIRST_CLASS or c in MODEL_COLUMNS]
         if dropped:
             print(f"  left out, so nothing gives the label away: {', '.join(dropped)}")
         frame = frame.drop(columns=dropped)

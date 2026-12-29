@@ -24,7 +24,11 @@ Columns are matched **by name**, so their order does not matter.
 | `primary_expert` | no | The reader id assigned to the point, e.g. `e1`. |
 | `required_readers` | no | Reader ids separated by `\|`, e.g. `e1\|e2`. |
 
-**Every other column is copied into the batch** as metadata and shown in the app. See the warning about this under [What to avoid](#what-to-avoid).
+**Every other column is copied into the batch, and shown only after the reader has saved an answer.** The app cannot tell a helpful column from one that gives a model's answer away. To show a column from the start, begin its name with `show_`: `show_slope` appears as "slope". Only do this for context that does not hint at the class.
+
+`prior` (`{"forest": 0.8, "built": 0.2}`) and `conformal_set` (`["forest", "built"]`) are a model's output. They also appear only after the save.
+
+Hidden is not secret: every column is in the batch file. See [What to avoid](#what-to-avoid).
 
 ## 2a. From R (`sf`)
 
