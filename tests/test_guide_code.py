@@ -94,6 +94,6 @@ def test_the_r_code_makes_the_same_map(work):
     folder, truth = work
     (folder / "run.R").write_text("\n".join([code("r", "In R"), code("r", EXPORT), code("r", "In Earth Engine")]),
                                   encoding="utf-8")
-    ran = subprocess.run([r, "run.R"], cwd=folder, capture_output=True, text=True)
+    ran = subprocess.run([r, "run.R"], cwd=folder, capture_output=True, encoding="utf-8")
     assert ran.returncode == 0, ran.stderr
     check_map(folder, truth)

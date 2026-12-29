@@ -22,8 +22,8 @@ transitions:
 observed change transitions per point, by channel:
 transition   points_attempted  Cropland -> Built-up  Nature -> Built-up
 channel                                                                
-random                      6                   0.0              0.1667
-uncertainty                 6                0.0833                 0.5
+random                      6                0.0000              0.1667
+uncertainty                 6                0.0833              0.5000
 
 relative yield for Nature -> Built-up:
   uncertainty      3.00x the 'random' control

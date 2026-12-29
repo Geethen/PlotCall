@@ -56,11 +56,11 @@ def test_installed_copy(tmp_path):
         pytest.skip("PLOTCALL_WHEEL_PYTHON does not name an environment with the wheel")
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PLOTCALL_DATA")}
     where = subprocess.run([python, "-c", "import plotcall; print(plotcall.__file__)"],
-                           cwd=tmp_path, env=env, check=True, capture_output=True, text=True)
+                           cwd=tmp_path, env=env, check=True, capture_output=True, encoding="utf-8")
     assert "site-packages" in where.stdout
     subprocess.run([python, "-m", "plotcall", "batches", "--placeholder"],
                    cwd=tmp_path, env=env, check=True, capture_output=True)
-    listed = json.loads((tmp_path / "batches" / "index.json").read_text())["batches"]
+    listed = json.loads((tmp_path / "batches" / "index.json").read_text(encoding="utf-8"))["batches"]
     port = 8900 + os.getpid() % 90
     server = subprocess.Popen([python, "-m", "plotcall", "--no-browser", "--port", str(port)],
                               cwd=tmp_path, env=env)

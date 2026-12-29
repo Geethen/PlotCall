@@ -387,7 +387,7 @@ def write_batches(frame: pd.DataFrame, *, campaign: str, channel: str | None,
             print(f"  {batch_id}: looking up Wayback capture dates")
             add_wayback(payload)
         path = outdir / f"{batch_id}.json"
-        path.write_text(json.dumps(payload, indent=1))
+        path.write_text(json.dumps(payload, indent=1), encoding="utf-8")
         assigned = assignment_counts(points)
         manifest.append({"batch_id": batch_id, "file": path.name,
                          "n": len(points), "channel": channel,
@@ -417,12 +417,12 @@ def write_manifest(entries: list[dict], outdir: Path, *, merge: bool) -> None:
     existing: list[dict] = []
     if merge and path.exists():
         try:
-            existing = json.loads(path.read_text()).get("batches", [])
+            existing = json.loads(path.read_text(encoding="utf-8")).get("batches", [])
         except (json.JSONDecodeError, AttributeError):
             existing = []
     new_ids = {e["batch_id"] for e in entries}
     kept = [e for e in existing if e.get("batch_id") not in new_ids]
-    path.write_text(json.dumps({"batches": kept + entries}, indent=1))
+    path.write_text(json.dumps({"batches": kept + entries}, indent=1), encoding="utf-8")
     print(f"  {show(path)}  {len(kept) + len(entries)} batches")
 
 

@@ -418,11 +418,11 @@ def test_an_audit_batch_hides_everything_that_gives_the_label_away(tmp_path, mon
                                       "--audit", "--assigned-col", "transition",
                                       "--prefix", "aud", "--outdir", str(tmp_path)])
     blb.main()
-    batch = json.loads((tmp_path / "aud001.json").read_text())
+    batch = json.loads((tmp_path / "aud001.json").read_text(encoding="utf-8"))
     assert batch["audit"] is True
     assert [p["assigned"] for p in batch["points"]] == [["A -> B"], ["A -> A", "A -> B"]]
     assert all(p["meta"] == {} for p in batch["points"])
-    [entry] = json.loads((tmp_path / "index.json").read_text())["batches"]
+    [entry] = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))["batches"]
     assert entry["audit"] is True
 
 

@@ -40,6 +40,10 @@ def main(argv: list[str] | None = None) -> None:
     name = args.pop(0) if args and not args[0].startswith("-") else "run"
     if name not in COMMANDS:
         raise SystemExit(f"plotcall: no command '{name}'. There is: {', '.join(COMMANDS)}")
+    # Class names can hold letters a Windows console or a redirect cannot write.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     # Each command reads sys.argv itself, and shows this name in its --help.
     sys.argv = [f"plotcall {name}", *args]
     import_module(f".{COMMANDS[name]}", __package__).main()

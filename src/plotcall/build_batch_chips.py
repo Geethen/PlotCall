@@ -501,7 +501,7 @@ def main() -> None:
                         help="say what would be baked; no Earth Engine")
     args = parser.parse_args()
 
-    batch = json.loads(args.batch.read_text())
+    batch = json.loads(args.batch.read_text(encoding="utf-8"))
     # Read the version ONCE, off the batch as it was on disk. Every scheme in
     # this run is stale or none of them are -- see the note in `bake`.
     stale = (batch.get("chips") or {}).get("version") != CHIP_BAKE_VERSION
@@ -521,7 +521,7 @@ def main() -> None:
         return
     # Write then rename so interruption cannot leave a truncated batch file.
     tmp = args.batch.with_suffix(".json.part")
-    tmp.write_text(json.dumps(batch, indent=1))
+    tmp.write_text(json.dumps(batch, indent=1), encoding="utf-8")
     os.replace(tmp, args.batch)
     print(f"  wrote {args.batch}  (chips.combos = {meta['combos']})")
 

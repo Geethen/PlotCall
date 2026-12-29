@@ -399,7 +399,7 @@ def change_report(frame: pd.DataFrame, report_classes: tuple[str, ...],
     rate = yield_by_channel(frame, report_classes)
     if report_classes:
         display = rate[["points_attempted"] + list(report_classes)]
-        print(display.round(4).to_string())
+        print(display.to_string(float_format="{:.4f}".format))
     else:
         print("  no change transitions returned")
 

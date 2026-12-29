@@ -173,7 +173,7 @@ def test_the_two_ramps_are_the_same_ramp():
     try:
         got = json.loads(subprocess.run(
             [NODE, str(script), str(data)],
-            capture_output=True, text=True, check=True).stdout)
+            capture_output=True, encoding="utf-8", check=True).stdout)
     finally:
         script.unlink(missing_ok=True)
         data.unlink(missing_ok=True)
@@ -232,7 +232,7 @@ def _stub_batch(root: Path, *, version: str, schemes: tuple[str, ...]) -> Path:
         for p in points:
             (d / f"{p['id']}.webp").write_bytes(b"stale")
     path = root / "b999.json"
-    path.write_text(json.dumps(batch, indent=1))
+    path.write_text(json.dumps(batch, indent=1), encoding="utf-8")
     return path
 
 

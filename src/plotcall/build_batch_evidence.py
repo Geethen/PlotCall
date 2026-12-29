@@ -716,13 +716,13 @@ def main() -> None:
 
     if not args.batch:
         parser.error("pass --batch (or --show-seasons)")
-    batch = json.loads(args.batch.read_text())
+    batch = json.loads(args.batch.read_text(encoding="utf-8"))
     print(f"{args.batch}")
     years = args.label_years or configured_years(batch.get("campaign"))
     print(f"  label years: {', '.join(map(str, years))}")
     add_evidence(batch, scale=args.scale, chunk=args.chunk, label_years=years)
     out = args.out or args.batch
-    out.write_text(json.dumps(batch, indent=1))
+    out.write_text(json.dumps(batch, indent=1), encoding="utf-8")
     print(size_note(batch))
     print(f"  wrote {out}")
 

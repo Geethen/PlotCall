@@ -64,7 +64,7 @@ def _fn(name: str) -> str:
     braces and skips line comments and string literals, which is all this file
     needs.
     """
-    text = APP.read_text()
+    text = APP.read_text(encoding="utf-8")
     m = re.search(rf"^(?:async )?function {re.escape(name)}\(", text, re.M)
     assert m, f"{name} not found in {APP.name}"
     i = text.index("{", m.start())
@@ -136,7 +136,7 @@ def _run(rows: dict, zoom: int = 15) -> dict:
         "                               cached: 'k' in wbMetaCache }));",
         "})();",
     ])
-    run = subprocess.run([NODE, "-e", code], capture_output=True, text=True,
+    run = subprocess.run([NODE, "-e", code], capture_output=True, encoding="utf-8",
                          check=False)
     assert run.returncode == 0, run.stderr.strip()[:3000]
     return json.loads(run.stdout)
@@ -308,7 +308,7 @@ def test_an_abort_is_an_abort_and_is_not_cached():
 
 
 def _node(code: str) -> str:
-    run = subprocess.run([NODE, "-e", code], capture_output=True, text=True,
+    run = subprocess.run([NODE, "-e", code], capture_output=True, encoding="utf-8",
                          check=False)
     assert run.returncode == 0, run.stderr.strip()[:3000]
     return run.stdout.strip()
@@ -406,7 +406,7 @@ def _words(meta) -> str:
         _fn("wbDateWords"),
         f"console.log(wbDateWords({json.dumps(meta)}));",
     ])
-    run = subprocess.run([NODE, "-e", code], capture_output=True, text=True,
+    run = subprocess.run([NODE, "-e", code], capture_output=True, encoding="utf-8",
                          check=False)
     assert run.returncode == 0, run.stderr.strip()[:2000]
     return run.stdout.strip()
@@ -417,7 +417,7 @@ def _row_date(row):
         _fn("wbRowDate"),
         f"console.log(JSON.stringify(wbRowDate({json.dumps(row)})));",
     ])
-    run = subprocess.run([NODE, "-e", code], capture_output=True, text=True,
+    run = subprocess.run([NODE, "-e", code], capture_output=True, encoding="utf-8",
                          check=False)
     assert run.returncode == 0, run.stderr.strip()[:2000]
     return json.loads(run.stdout)
@@ -466,7 +466,7 @@ def test_partial_dates_are_usable_downstream():
         "t({date:'2023-06-10'}), t({date:'2019-07'}), t({date:'2014'}),"
         "t({date:null, base:true}), t(null), t({date:'unknown date'})]));",
     ])
-    run = subprocess.run([NODE, "-e", code], capture_output=True, text=True,
+    run = subprocess.run([NODE, "-e", code], capture_output=True, encoding="utf-8",
                          check=False)
     assert run.returncode == 0, run.stderr.strip()[:2000]
     assert json.loads(run.stdout) == [
@@ -476,7 +476,7 @@ def test_partial_dates_are_usable_downstream():
 def test_the_readout_never_interpolates_a_null_date():
     """`'<b>' + m.date + '</b>'` printed the string "null" for the base-map
     case, which is what the report of this bug looked like on screen."""
-    src = APP.read_text()
+    src = APP.read_text(encoding="utf-8")
     i = src.index("const fmtM = m =>")
     fmt = src[i:src.index("\n\n", i)]
     assert "wbDateWords" in fmt, "fmtM no longer routes through wbDateWords"

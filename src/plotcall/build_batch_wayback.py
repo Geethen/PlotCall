@@ -479,7 +479,7 @@ def main() -> None:
             continue
         # Write, then rename: an interrupted run leaves the old batch whole.
         tmp = path.with_suffix(".json.part")
-        tmp.write_text(json.dumps(batch, indent=1))
+        tmp.write_text(json.dumps(batch, indent=1), encoding="utf-8")
         os.replace(tmp, path)
         print(f"  wrote {path}  ({k} points, wayback v={VERSION})")
 

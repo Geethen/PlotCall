@@ -97,7 +97,7 @@ def bake_one(ee, point: dict, years: list[int], out: Path) -> tuple[str, int]:
     # Write-then-rename, so an interrupted bake never leaves a half file that
     # the resume logic would then skip.
     tmp = out.with_suffix(out.suffix + ".part")
-    tmp.write_text(json.dumps(data, separators=(",", ":")))
+    tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     os.replace(tmp, out)
     return point["id"], len(data["t"])
 
@@ -190,7 +190,7 @@ def main() -> None:
                         help="say what would be baked; no Earth Engine")
     args = parser.parse_args()
 
-    batch = json.loads(args.batch.read_text())
+    batch = json.loads(args.batch.read_text(encoding="utf-8"))
     meta = bake(batch, args.batch, workers=args.workers, force=args.force,
                 dry_run=args.dry_run)
     if not meta:
@@ -198,7 +198,7 @@ def main() -> None:
     batch["dense"] = meta
     # Write then rename so interruption cannot leave a truncated batch file.
     tmp = args.batch.with_suffix(".json.part")
-    tmp.write_text(json.dumps(batch, indent=1))
+    tmp.write_text(json.dumps(batch, indent=1), encoding="utf-8")
     os.replace(tmp, args.batch)
     print(f"  wrote {args.batch}  (dense.version = {meta['version']})")
 

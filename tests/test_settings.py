@@ -22,7 +22,7 @@ classes: [{id: forest}, {id: other}]
 
 def node(script, *args):
     out = subprocess.run([NODE, "-e", script, *map(str, args)], cwd=ROOT,
-                         capture_output=True, text=True)
+                         capture_output=True, encoding="utf-8")
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 

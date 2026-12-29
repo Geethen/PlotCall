@@ -11,6 +11,7 @@ NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
 
 HARNESS = r"""
+const ASKED = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const fs = require('fs'), vm = require('vm');
 const grids = {}, marked = {};           // `marked`: cells written as text
 const grids_name = g => Object.keys(grids).find(k => grids[k] === g);
@@ -40,7 +41,7 @@ return sheet;
 }
 let main = null;                       // the first sheet asked for holds the labels
 const named = name => { main = main || name;
-  grids[name] = grids[name] || (name === main ? JSON.parse(process.argv[1]) : []);
+  grids[name] = grids[name] || (name === main ? ASKED.grid : []);
   return makeSheet(grids[name]); };
 const book = { getSheetByName: named, insertSheet: named };
 const output = t => ({ text: t, setMimeType() { return this; } });
@@ -53,18 +54,20 @@ const ctx = vm.createContext({
   Utilities: {}, Logger: { log() {} }, console,
 });
 vm.runInContext(fs.readFileSync('app/apps_script/Code.gs', 'utf8'), ctx);
-const out = JSON.parse(process.argv[2]).map(c => c.rows
+const out = ASKED.calls.map(c => c.rows
   ? JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(c) }, parameter: {} }).text)
   : (t => { try { return JSON.parse(t); } catch (e) { return t; } })(ctx.doGet({ parameter: c }).text));
 const asWritten = name => (grids[name] || []).map((r, i) => r.map((x, j) => marked[i + ',' + j + ',' + name] || x));
-const raw = process.argv[3] === 'raw';
+const raw = ASKED.raw;
 console.log(JSON.stringify({ out, grid: raw ? asWritten(main) : grids[main], log: asWritten('activity') }));
 """
 
 
 def run(calls, grid=(), raw=False):
-    got = subprocess.run([NODE, "-e", HARNESS, json.dumps(list(grid)), json.dumps(calls), "raw" if raw else ""],
-                         cwd=ROOT, capture_output=True, text=True)
+    got = subprocess.run([NODE, "-e", HARNESS], cwd=ROOT,
+                         # Not as arguments: Windows limits a command's length.
+                         input=json.dumps({"grid": list(grid), "calls": calls, "raw": raw}),
+                         capture_output=True, encoding="utf-8")
     assert got.returncode == 0, got.stderr
     return json.loads(got.stdout)
 

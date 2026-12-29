@@ -111,10 +111,10 @@ def test_the_cell_is_one_pixel_in_both_languages():
     pts = [list(p) for p in pts]
 
     script = Path(__file__).parent / "_cell.mjs"
-    script.write_text(src)
+    script.write_text(src, encoding="utf-8")
     try:
         run = subprocess.run([NODE, str(script), json.dumps(pts)],
-                             capture_output=True, text=True)
+                             capture_output=True, encoding="utf-8")
         # Not check=True: a CalledProcessError prints the whole 400-point
         # argument vector and buries node's one-line reason in it.
         assert run.returncode == 0, run.stderr.strip()[:2000]

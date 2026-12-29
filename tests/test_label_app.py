@@ -4747,7 +4747,7 @@ def test_the_calibration_stage_is_saved_and_reported(browser, server, tmp_path, 
         ctx.close()
     from plotcall import label_rounds
     path = tmp_path / "export.csv"
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     label_rounds.report(label_rounds.dedupe(label_rounds.read_labels([path])))
     out = capsys.readouterr().out
     assert "calibration (qualification): 1 rows" in out and "no qualification rows" not in out
