@@ -3843,7 +3843,7 @@ def test_the_square_drawn_is_the_sentinel_pixel(browser, server):
     """`s2Cell` in the page against `label_cell.cell` in Python — the same
     check `tests/test_label_cell.py` runs in node, but through the app's own
     `pointCell`, which is what actually reaches the map."""
-    py_cell = pytest.importorskip("label_cell")
+    from plotcall import label_cell as py_cell
     base, _ = server
     page, ctx = open_app(browser, base)
     try:

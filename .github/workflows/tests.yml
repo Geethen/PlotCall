@@ -2,62 +2,12 @@ name: Labelling app tests
 
 # The suite checks the annotation key, blinding, identity gate, baked-evidence
 # fallback, and agreement between the Python and JavaScript image recipes.
+#
+# No path filters: a required check that never starts blocks the pull request.
 on:
   push:
     branches: [main]
-    paths:
-      - 'app/**'
-      - 'src/plotcall/label_cell.py'
-      - 'src/plotcall/label_rounds.py'
-      - 'src/plotcall/build_label_batches.py'
-      - 'src/plotcall/build_batch_chips.py'
-      - 'src/plotcall/build_batch_dense.py'
-      - 'src/plotcall/build_batch_evidence.py'
-      - 'src/plotcall/build_batch_wayback.py'
-      - 'tests/test_label_app.py'
-      - 'tests/test_label_cell.py'
-      - 'tests/test_label_rounds.py'
-      - 'tests/test_chip_ramp.py'
-      - 'tests/test_label_batches.py'
-      - 'tests/test_settings.py'
-      - 'tests/test_local_server.py'
-      - 'tests/test_apps_script.py'
-      - 'tests/test_configured_app.py'
-      - 'tests/test_map_mode.py'
-      - 'tests/test_guide_code.py'
-      - 'tests/test_wayback_*.py'
-      - 'docs/guides/improve-a-map.md'
-      - 'mapper/**'
-      - 'src/plotcall/*.py'
-      - 'examples/**'
-      - '.github/workflows/tests.yml'
   pull_request:
-    paths:
-      - 'app/**'
-      - 'src/plotcall/label_cell.py'
-      - 'src/plotcall/label_rounds.py'
-      - 'src/plotcall/build_label_batches.py'
-      - 'src/plotcall/build_batch_chips.py'
-      - 'src/plotcall/build_batch_dense.py'
-      - 'src/plotcall/build_batch_evidence.py'
-      - 'src/plotcall/build_batch_wayback.py'
-      - 'tests/test_label_app.py'
-      - 'tests/test_label_cell.py'
-      - 'tests/test_label_rounds.py'
-      - 'tests/test_chip_ramp.py'
-      - 'tests/test_label_batches.py'
-      - 'tests/test_settings.py'
-      - 'tests/test_local_server.py'
-      - 'tests/test_apps_script.py'
-      - 'tests/test_configured_app.py'
-      - 'tests/test_map_mode.py'
-      - 'tests/test_guide_code.py'
-      - 'tests/test_wayback_*.py'
-      - 'docs/guides/improve-a-map.md'
-      - 'mapper/**'
-      - 'src/plotcall/*.py'
-      - 'examples/**'
-      - '.github/workflows/tests.yml'
   workflow_dispatch:
 
 permissions:
@@ -117,64 +67,66 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          # pillow is not optional here: `tests/test_label_app.py` builds its
-          # baked-sprite fixture at MODULE level, so without it the file does
-          # not even collect -- and the chip-bake tests it feeds are the ones
-          # that catch the strip silently falling back to live Earth Engine.
-          #
-          # pyproj likewise: `src/plotcall/label_cell.py` imports it inside `cell()` to
-          # do the lon/lat -> UTM -> lon/lat round trip that names the labelled
-          # pixel. The lazy import is what hid it -- every module still
-          # imported, so the failure landed test by test rather than at
-          # collection, and the geo env has pyproj so it passed locally.
-          pip install pytest pandas playwright pillow pyproj pyyaml rasterio scikit-learn
+          pip install -e . --group dev
           playwright install --with-deps chromium
-
-      - name: Check the app's script files and the configurations
-        run: |
-          fail=0
-          for f in app/js/*.js app/config.js; do
-            node --check "$f" || fail=1
-          done
-          node tools/check_config.js app/plotcall.yaml examples/*.yaml app/demo/*.yaml || fail=1
-          exit $fail
-
-      # Inline handlers need every function they name to be a global, are
-      # invisible to tooling, and are what makes a `script-src` CSP impossible.
-      # They were removed in favour of one delegated dispatcher; this keeps
-      # them out.
-      - name: No inline event handlers
-        run: |
-          if grep -nE '\son(click|change|input|load|error|submit|mouse[a-z]+)="' \
-               app/label_app.html; then
-            echo "::error::inline event handler in label_app.html -- add a"
-            echo "::error::data-act entry to LOADING_ACTIONS, or wire it in JS."
-            exit 1
-          fi
 
       # The browser fixtures SKIP rather than fail when chromium is missing,
       # which is right on a bare checkout and wrong here: a job that skipped
-      # everything must not report success. One run, then read its summary --
-      # re-running the suite to check it would double the job.
-      - name: Test
+      # its browser tests must not report success.
+      - name: Check
         run: |
           set -o pipefail
-          # test_label_cell.py is the guard on what a label MEANS: it runs
-          # the app's own `s2Cell()` in node against `src/plotcall/label_cell.py`, and
-          # the two disagreeing means the interpreter judges one footprint
-          # while the builders reduce over another. It was written and then
-          # not listed here, which is the state the header calls a comment.
-          pytest tests/test_label_app.py tests/test_chip_ramp.py \
-                 tests/test_label_cell.py tests/test_label_rounds.py \
-                 tests/test_label_batches.py tests/test_settings.py \
-                 tests/test_local_server.py tests/test_apps_script.py \
-                 tests/test_configured_app.py tests/test_map_mode.py \
-                 tests/test_guide_code.py tests/test_wayback_meta.py \
-                 tests/test_wayback_bake.py -q --tb=short | tee result.txt
-          if grep -qE '^[0-9]+ skipped' result.txt; then
-            echo "::error::every test skipped -- chromium or node did not install"
+          python tools/check.py --all | tee result.txt
+          if grep -qiE '^SKIPPED.*(chromium|could not import|node )' result.txt; then
+            echo "::error::tests were skipped -- chromium or node did not install"
             exit 1
           fi
+
+  # The commands on the systems people run them on. No browser here.
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: '3.11' }
+          - { os: ubuntu-latest, python: '3.14' }
+          - { os: windows-latest, python: '3.12' }
+          - { os: macos-latest, python: '3.12' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e . --group dev
+      - run: python tools/check.py
+
+  # What `pip install` gives, in an empty folder.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build, and install the wheel on its own
+        run: |
+          pip install build pytest pandas pyproj pyyaml
+          python -m build
+          python -m venv "$RUNNER_TEMP/wheel"
+          "$RUNNER_TEMP/wheel/bin/pip" install dist/*.whl
+      - name: No batches in the package
+        run: |
+          if unzip -l dist/*.whl | grep '_app/batches/'; then exit 1; fi
+      - run: python -m pytest tests/test_package.py -q -rs
+        env:
+          PLOTCALL_WHEEL_PYTHON: ${{ runner.temp }}/wheel/bin/python
 
   # app/map/ is built from mapper/ and committed, so that nobody who only uses
   # PlotCall needs Node. This is what keeps the two the same.

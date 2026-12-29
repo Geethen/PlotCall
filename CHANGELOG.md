@@ -16,6 +16,7 @@ No version has been released yet, so earlier changes are grouped by date.
 ### Added
 
 - **A worked example.** Twelve points and two simulated readers, with the report they should give and how each number is worked out. It needs no account.
+- **Rules for coding agents** in `AGENTS.md`, and `tools/check.py`, which makes every check that runs on a pull request.
 - **`CITATION.cff`** and **`THIRD_PARTY_LICENSES.md`.**
 - **An installable Python package.** `import plotcall` gives the functions that name a label cell, prepare points and measure agreement. Installed outside the repository, `plotcall` keeps the campaign in the folder you start it from.
 - **Label audits.** Readers can re-read samples that already have a label. The existing label appears only after they save their own answer, and their first answer is kept even if they revise it. If the two differ, they give a reason. Round reports list audits separately.

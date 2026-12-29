@@ -36,16 +36,11 @@ Outside contributors should fork the repository and clone the fork.
 ## Run the tests
 
 ```bash
-uv run python -m pytest
+uv run python tools/check.py          # about 3 minutes
+uv run python tools/check.py --all    # adds the browser tests
 ```
 
-The browser tests take several minutes. While working, run only the file you need, for example `uv run python -m pytest tests/test_label_batches.py`. Tests that need Chromium or Node are skipped when it is missing, so check the summary for skips before relying on a pass.
-
-If you changed a configuration file or `app/js/settings.js`, also run:
-
-```bash
-node tools/check_config.js app/plotcall.yaml examples/*.yaml app/demo/*.yaml
-```
+These are the checks that run on a pull request. While working, run only the file you need, for example `uv run python -m pytest tests/test_label_batches.py`. Tests that need Chromium or Node are skipped when it is missing, so check the summary for skips before relying on a pass.
 
 ## Rules that protect the labels
 
@@ -67,9 +62,9 @@ The map mode is the one part that is built. Its source is in `mapper/`, and the 
 3. Update the guides if users will notice the difference, and add a line under **Unreleased** in the [changelog](CHANGELOG.md).
 4. Say what you changed, why, and how you checked it.
 
-The tests run automatically when a pull request touches the application, the scripts or the tests.
+The tests run automatically on every pull request, on Linux, Windows and macOS.
 
-If you used generative AI, name the tool in the pull request. You are responsible for understanding and checking everything you submit.
+If you are a coding agent, or work with one, start from [AGENTS.md](AGENTS.md). If you used generative AI, name the tool in the pull request. You are responsible for understanding and checking everything you submit.
 
 ## Support and decisions
 
