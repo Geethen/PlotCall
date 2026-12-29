@@ -34,9 +34,9 @@ earthengine set_project my-lab-ee
 ## 3. Bake
 
 ```bash
-python src/build_batch_evidence.py --batch app/batches/b001.json
-python src/build_batch_chips.py    --batch app/batches/b001.json
-python src/build_batch_dense.py    --batch app/batches/b001.json
+uv run --extra bake plotcall evidence --batch app/batches/b001.json
+uv run --extra bake plotcall chips    --batch app/batches/b001.json
+uv run --extra bake plotcall dense    --batch app/batches/b001.json
 ```
 
 The first builder reads the label dates from `app/plotcall.yaml` when the batch belongs to that campaign, and prints them. Otherwise add them, e.g. `--label-years 2019,2023`.

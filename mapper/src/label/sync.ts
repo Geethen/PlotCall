@@ -9,7 +9,7 @@
 // Pulling (`pull`, on start and on switching expert) asks for this expert's rows and merges them newest-wins, as an
 // imported CSV is merged: a remote tombstone newer than the local label deletes it.
 //
-// Where they go is `sheetUrl` in the campaign's settings: the Sheet's /exec address, or plotcall.py on this computer.
+// Where they go is `sheetUrl` in the campaign's settings: the Sheet's /exec address, or the `plotcall` command on this computer.
 // With neither, the labels stay in the browser and leave as a CSV.
 import type { CheckedPatch, LabelRecord } from "./store.js";
 import { EXPORT_COLS, expertIdOf, exportRow, recordFromExport } from "./store.js";

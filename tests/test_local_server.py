@@ -1,4 +1,4 @@
-"""plotcall.py: labels are kept, points become batches, strangers are refused."""
+"""plotcall/server.py: labels are kept, points become batches, strangers are refused."""
 import csv
 import http.client
 import json
@@ -9,8 +9,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-import plotcall  # noqa: E402
+from plotcall import server as plotcall  # noqa: E402
 
 YAML = """project: {campaign: demo}
 labelling: {dates: [2024]}
@@ -109,9 +108,9 @@ def test_part_of_a_file(server):
 
 
 def test_nothing_outside_the_app_is_served(server):
-    reply, _ = ask(server, "/../plotcall.py")
+    reply, _ = ask(server, "/../pyproject.toml")
     assert reply.status == 404
-    reply, _ = ask(server, "/../plotcall.py", Range="bytes=0-9")
+    reply, _ = ask(server, "/../pyproject.toml", Range="bytes=0-9")
     assert reply.status == 404
 
 

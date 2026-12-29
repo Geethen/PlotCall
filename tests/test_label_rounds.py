@@ -11,10 +11,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import label_rounds  # noqa: E402
-from label_rounds import agreement  # noqa: E402
+from plotcall import label_rounds  # noqa: E402
+from plotcall.label_rounds import agreement  # noqa: E402
 
 
 def frame(rows: list[dict]) -> pd.DataFrame:
@@ -130,7 +129,7 @@ def test_a_one_date_campaign_is_reported_by_class(tmp_path, capsys):
     # class_2018 is another campaign's column in the same Sheet.
     path.write_text("campaign,batch_id,point_id,expert_id,class_2018,class_2024,channel\n"
                     "c,b,0012,e1,,1,\nc,b,0012,e2,,1,\nc,b,0013,e1,,,\n")
-    frame = label_rounds.dedupe(label_rounds.read_files([path]))
+    frame = label_rounds.dedupe(label_rounds.read_labels([path]))
     calls = label_rounds.fill_calls(frame)
     assert sorted(calls["transition"]) == ["", "1", "1"]
     assert "0012" in set(calls["point_id"])

@@ -1,6 +1,6 @@
 """The labelling cell, and the two places it is written down.
 
-`src/label_cell.py` bakes the cell into the batch and reduces over it; `s2Cell`
+`src/plotcall/label_cell.py` bakes the cell into the batch and reduces over it; `s2Cell`
 in `app/js/cell.js` draws it, and computes it outright for a file dropped on the
 window. A Python double cannot police a contract the JavaScript disagrees with,
 so this runs the app's own functions in node against
@@ -28,7 +28,6 @@ import pytest
 
 ROOT = Path(__file__).parents[1]
 APP_DIR = ROOT / "app"
-sys.path.insert(0, str(ROOT / "src"))
 
 
 def _app_src() -> str:
@@ -42,7 +41,7 @@ def _app_src() -> str:
 
 APP_SRC = _app_src()
 
-import label_cell as LC                                        # noqa: E402
+from plotcall import label_cell as LC                                        # noqa: E402
 
 NODE = shutil.which("node") or shutil.which("nodejs")
 pyproj = pytest.importorskip("pyproj")

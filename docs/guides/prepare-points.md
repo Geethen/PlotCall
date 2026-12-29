@@ -76,12 +76,12 @@ Run the task from the **Tasks** tab, then download the CSV from Drive. If your i
 
 ## 3. Build the batches
 
-The easy way: run `uv run plotcall.py` and add the file on the Setup page.
+The easy way: run `uv run plotcall` and add the file on the Setup page.
 
 For control over channels, assignment and double reading, use the command line from the repository folder (see [Run PlotCall on your own computer](run-locally.md)):
 
 ```bash
-python src/build_label_batches.py \
+uv run plotcall batches \
   --candidates candidates.csv \
   --channel coverage \
   --batch-size 100 \

@@ -2,7 +2,7 @@
 // The spectral profile and annual series, read from Earth Engine as each sample
 // opens, for a batch nobody baked.
 //
-// Baking (src/build_batch_evidence.py) is still the better way to run a round:
+// Baking (src/plotcall/build_batch_evidence.py) is still the better way to run a round:
 // it is instant and needs no account in the browser. But it takes a Python Earth
 // Engine setup and ~35 minutes per 100 points BEFORE the first look, and without
 // it the panel used to be empty. This gives a new campaign its evidence from the

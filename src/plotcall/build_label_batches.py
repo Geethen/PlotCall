@@ -13,10 +13,10 @@ has points that already carry a label read again without showing it.
 
 Usage
 -----
-    python src/build_label_batches.py --placeholder
-    python src/build_label_batches.py --candidates candidates.csv \
+    plotcall batches --placeholder
+    plotcall batches --candidates candidates.csv \
         --channel coverage --batch-size 100 --experts e1,e2
-    python src/build_label_batches.py --candidates candidates.csv \
+    plotcall batches --candidates candidates.csv \
         --exclude-labelled prior_labels.csv
 """
 from __future__ import annotations
@@ -28,10 +28,10 @@ from pathlib import Path
 
 import pandas as pd
 
-import label_cell
-from project_paths import REPO_ROOT
+from . import label_cell
+from .project_paths import BATCHES, DEMO_POINTS, REPO_ROOT
 
-BATCH_DIR = REPO_ROOT / "app" / "batches"
+BATCH_DIR = BATCHES
 
 
 def show(path: Path) -> str:
@@ -177,7 +177,7 @@ def placeholder_frame() -> pd.DataFrame:
     known answers -- enough to see the interface, never a substitute for a
     ranked candidate table.
     """
-    path = REPO_ROOT / "demo" / "demo_points.csv"
+    path = DEMO_POINTS
     frame = normalise(pd.read_csv(path, dtype={"id": str}))
     frame["channel"] = "random"
     frame["score"] = float("nan")
@@ -326,7 +326,7 @@ def cell_for(lon: float, lat: float) -> dict:
     """The Sentinel-2 pixel this point addresses, as the app will draw it.
 
     Trimmed to the ring and the zone: the app needs the polygon, and `x0`/`y0`
-    are recoverable from either. Read `src/label_cell.py` for why the labelling
+    are recoverable from either. Read `src/plotcall/label_cell.py` for why the labelling
     unit is a pixel of the imagery grid and not a square around the point.
     """
     c = label_cell.cell(lon, lat)
@@ -377,13 +377,13 @@ def write_batches(frame: pd.DataFrame, *, campaign: str, channel: str | None,
         if audit:
             payload["audit"] = True
         if evidence:
-            from build_batch_evidence import (add_evidence, configured_years,
+            from .build_batch_evidence import (add_evidence, configured_years,
                                               size_note)
             print(f"  {batch_id}: baking evidence")
             add_evidence(payload, label_years=configured_years(campaign))
             print(size_note(payload))
         if wayback:
-            from build_batch_wayback import add_wayback
+            from .build_batch_wayback import add_wayback
             print(f"  {batch_id}: looking up Wayback capture dates")
             add_wayback(payload)
         path = outdir / f"{batch_id}.json"
@@ -490,12 +490,12 @@ def main() -> None:
                              f"reading (default {DEFAULT_DOUBLE_FRAC})")
     parser.add_argument("--evidence", action="store_true",
                         help="bake the point values and the annual timeline "
-                             "into every point (src/build_batch_evidence.py). "
+                             "into every point (src/plotcall/build_batch_evidence.py). "
                              "Needs Earth Engine; the app never does.")
     parser.add_argument("--wayback", action="store_true",
                         help="look up the Esri Wayback capture dates of each "
                              "interpreter's first three points now "
-                             "(src/build_batch_wayback.py). Can take minutes; "
+                             "(src/plotcall/build_batch_wayback.py). Can take minutes; "
                              "needs no account")
     parser.add_argument("--outdir", type=Path, default=BATCH_DIR)
     parser.add_argument("--replace-manifest", action="store_true",
@@ -590,7 +590,7 @@ def main() -> None:
               "\n    connected, which is slower, and the table of reference-map"
               "\n    values stays empty. For a large round, re-run with --evidence"
               "\n    (needs Earth Engine; budget ~35 min per 100 points), or add"
-              "\n    it afterwards with src/build_batch_evidence.py --batch <file>.")
+              "\n    it afterwards with src/plotcall/build_batch_evidence.py --batch <file>.")
 
 
 if __name__ == "__main__":

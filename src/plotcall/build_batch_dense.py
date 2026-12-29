@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 """Bake dense Sentinel-2 index series for a PlotCall batch.
 
 The dense series contains clear-sky observations throughout each year rather
@@ -9,12 +8,12 @@ so the batch JSON remains compact and the browser loads only the active point.
 ``series_for`` must match ``denseFetchLive()`` in ``label_app.html``: collection,
 filters, mask, footprint and scale are one scientific recipe with a baked and a
 live execution path. The footprint is the labelled Sentinel-2 pixel described
-by ``src/label_cell.py``, not a neighbourhood around the point.
+by ``src/plotcall/label_cell.py``, not a neighbourhood around the point.
 
 Usage
 -----
-    python src/build_batch_dense.py --batch app/batches/b001.json
-    python src/build_batch_dense.py --batch app/batches/b001.json --dry-run
+    plotcall dense --batch app/batches/b001.json
+    plotcall dense --batch app/batches/b001.json --dry-run
 
 Runs are resumable. Existing sidecars made with the current
 ``DENSE_BAKE_VERSION`` are skipped unless ``--force`` is used.

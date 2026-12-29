@@ -101,8 +101,8 @@ jobs:
           JS_CONST = r"^const %s = '([^']+)'"
           want = {}
           for kind, src, name in (
-                  ("chips", "src/build_batch_chips.py", "CHIP_BAKE_VERSION"),
-                  ("dense", "src/build_batch_dense.py", "DENSE_BAKE_VERSION")):
+                  ("chips", "src/plotcall/build_batch_chips.py", "CHIP_BAKE_VERSION"),
+                  ("dense", "src/plotcall/build_batch_dense.py", "DENSE_BAKE_VERSION")):
               builder = const(src, name, PY_CONST)
               app = const("app/js/app.js", name, JS_CONST)
               if builder != app:

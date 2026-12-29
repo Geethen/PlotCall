@@ -30,9 +30,9 @@ small batch before planning a campaign.
 
 Usage
 -----
-    python src/build_label_batches.py --placeholder --evidence
-    python src/build_batch_evidence.py --batch app/batches/b001.json
-    python src/build_batch_evidence.py --show-seasons
+    plotcall batches --placeholder --evidence
+    plotcall evidence --batch app/batches/b001.json
+    plotcall evidence --show-seasons
 """
 from __future__ import annotations
 
@@ -42,7 +42,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-import label_cell
+from . import label_cell
+from .project_paths import CONFIG
 
 #: Stamped into every batch this writes. **Bump it whenever a recipe below
 #: changes** -- a silently changed recipe is the one way a point-values table can
@@ -663,9 +664,8 @@ def configured_years(campaign: str | None) -> tuple[int, ...]:
     """The label years in app/plotcall.yaml, when it describes this campaign."""
     import yaml
 
-    path = Path(__file__).resolve().parent.parent / "app" / "plotcall.yaml"
     try:
-        doc = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        doc = yaml.load(CONFIG.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
         if doc["project"]["campaign"] != campaign:
             return LABEL_YEARS
         dates = [d.get("date") or d["label"] if isinstance(d, dict) else d

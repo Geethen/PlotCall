@@ -11,9 +11,9 @@ the tool does not impose a pass/fail threshold.
 
 Usage
 -----
-    python src/label_rounds.py --url https://script.google.com/.../exec
-    python src/label_rounds.py --csv exports/*.csv
-    python src/label_rounds.py --url ... --exclude-out prior_ids.csv
+    plotcall rounds --url https://script.google.com/.../exec
+    plotcall rounds --csv exports/*.csv
+    plotcall rounds --url ... --exclude-out prior_ids.csv
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from project_paths import project_data_dir
+from .project_paths import project_data_dir
 
 DEFAULT_OUT = project_data_dir("analysis_results") / "label_rounds.csv"
 
@@ -54,7 +54,7 @@ def fetch_sheet(url: str) -> pd.DataFrame:
     return pd.read_csv(io.StringIO(text), dtype=str)
 
 
-def read_files(paths: list[Path]) -> pd.DataFrame:
+def read_labels(paths: list[Path]) -> pd.DataFrame:
     # As text: a class id of 1, or a point id of 0012, must come back as written.
     frames = [pd.read_csv(p, dtype=str) for p in paths]
     if not frames:
@@ -530,7 +530,7 @@ def main() -> None:
     if args.url:
         frames.append(fetch_sheet(args.url))
     if args.csv:
-        frames.append(read_files(args.csv))
+        frames.append(read_labels(args.csv))
     if not frames:
         parser.error("pass --url or --csv")
 

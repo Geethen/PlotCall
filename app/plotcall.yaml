@@ -1,6 +1,6 @@
 # plotcall.yaml: everything about this campaign, in one file.
 #
-# Prefer forms to files? Run `uv run plotcall.py` and open the Setup page.
+# Prefer forms to files? Run `uv run plotcall` and open the Setup page.
 # Every setting is explained in docs/configuration.md; ready-made campaigns to
 # copy from are in examples/.
 #

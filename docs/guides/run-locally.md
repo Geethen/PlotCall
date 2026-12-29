@@ -40,7 +40,7 @@ With `uv`, put `uv run` in front of every `python` command below (`uv run python
 ## 3. Start it
 
 ```bash
-uv run plotcall.py
+uv run plotcall
 ```
 
 Your browser opens the Setup page at <http://localhost:8000/setup.html>. There you:
@@ -63,7 +63,7 @@ Sentinel-2 evidence and Earth Engine layers use your own login:
 ```bash
 uv run --extra bake earthengine authenticate
 uv run --extra bake earthengine set_project YOUR-PROJECT
-uv run --extra bake plotcall.py
+uv run --extra bake plotcall
 ```
 
 The page receives a token that lasts about an hour and works only for Earth Engine. The login itself stays in your home folder.
@@ -76,17 +76,17 @@ The map shows imagery with a yellow square, and the call panel lists your classe
 
 - **Double-clicking `label_app.html`.** A `file://` page cannot fetch the batch files, and nothing loads. Always go through the local server.
 - **Sending labellers to `localhost`.** That address is your own computer. Other people need the published site: see [Publish the app](publish-github-pages.md).
-- **Trusting browser storage with real work.** This applies to a published site without a Sheet, or to any server other than `plotcall.py`: labels then live only in that browser profile, and clearing site data loses them. Press **Export** at the end of every session, or set up [the Sheet backend](google-sheet-backend.md).
+- **Trusting browser storage with real work.** This applies to a published site without a Sheet, or to any server other than `plotcall`: labels then live only in that browser profile, and clearing site data loses them. Press **Export** at the end of every session, or set up [the Sheet backend](google-sheet-backend.md).
 - **Running commands outside the repository folder.** The paths (`src/…`, `app`) are relative. `cd PlotCall` first.
 
 ## Something went wrong
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `Address already in use` | Port 8000 is taken | `uv run plotcall.py --port 8010` |
+| `Address already in use` | Port 8000 is taken | `uv run plotcall --port 8010` |
 | `python: command not found` / wrong version | No Python 3.11+ on the PATH | Use `uv run python …` |
 | Earth Engine login is missing or has expired | The stored login ran out | `uv run --extra bake earthengine authenticate` |
-| `failed to symlink … Operation not supported` | The folder is on a network drive that `uv` cannot build its environment on | Set `UV_PROJECT_ENVIRONMENT` to a folder on your own disk, or run `python plotcall.py` in an environment that has `pandas`, `pyproj` and `pyyaml` |
+| `failed to symlink … Operation not supported` | The folder is on a network drive that `uv` cannot build its environment on | Set `UV_PROJECT_ENVIRONMENT` to a folder on your own disk, or run `pip install -e .` in an environment of your own and start `plotcall` |
 | Blank page, nothing loads | Opened as `file://` | Use the `http://localhost…` address |
 | Old version still showing | Browser cache | Hard-refresh: **Ctrl+Shift+R** (macOS **Cmd+Shift+R**) |
 

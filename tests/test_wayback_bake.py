@@ -1,6 +1,6 @@
 """The Wayback capture-date bake and the look-ahead (2026-11-18).
 
-`src/build_batch_wayback.py` re-implements five app functions in Python so a
+`src/plotcall/build_batch_wayback.py` re-implements five app functions in Python so a
 batch can carry the answers the app would otherwise wait 10-60 s per query for.
 A bake that disagrees with the app is worse than none: it is trusted, cached,
 and never re-asked. So every one of those functions is checked here against the
@@ -22,10 +22,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[1]
-sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-import build_batch_wayback as bw  # noqa: E402
+from plotcall import build_batch_wayback as bw  # noqa: E402
 from test_wayback_meta import (BASE, INDIA_2018, NODE, OSLO_2018_FINER_ONLY,  # noqa: E402
                                OSLO_2024, ARCTIC, _fn, _run)
 

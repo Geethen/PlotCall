@@ -1,9 +1,8 @@
-#!/usr/bin/env python3
 """Run PlotCall on this computer.
 
-    uv run plotcall.py                    start, and open the browser
-    uv run plotcall.py --config my.yaml   start on another configuration file
-    uv run plotcall.py --port 8010        if port 8000 is taken
+    plotcall                    start, and open the browser
+    plotcall --config my.yaml   start on another configuration file
+    plotcall --port 8010        if port 8000 is taken
 
 It serves `app/`, exactly the files a published site would, and adds what a
 static website cannot do: the Setup page can save, a points file becomes
@@ -24,7 +23,6 @@ import os
 import re
 import secrets
 import shutil
-import sys
 import tempfile
 import threading
 import webbrowser
@@ -35,13 +33,9 @@ from urllib.parse import parse_qsl, unquote, urlparse
 
 import yaml
 
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "src"))
+from . import build_label_batches as batches
+from .project_paths import APP, BATCHES, CONFIG, EXAMPLES, IN_CHECKOUT, project_data_dir
 
-import build_label_batches as batches      # noqa: E402
-from project_paths import project_data_dir  # noqa: E402
-
-APP = ROOT / "app"
 KEY = ("campaign", "batch_id", "point_id", "expert_id")
 #: Same rule as CLASS_COL in Code.gs, plus the fixed columns it lists.
 CLASS_COL = re.compile(r"^class_[A-Za-z0-9_]{1,40}$")
@@ -278,14 +272,14 @@ def add_points(name: str, text: str, config: Config, *, per_batch: int = 100,
                split: bool = False, double_frac: float = 0.1,
                replace: bool = False, outdir: Path | None = None) -> dict:
     """Cut a points file into batches for the configured campaign."""
-    outdir = outdir or APP / "batches"
+    outdir = outdir or BATCHES
     campaign = config.campaign
     if not campaign:
         raise Problem("save the setup first: the campaign has no name yet")
     suffix = Path(name).suffix.lower()
     if suffix not in (".csv", ".tsv", ".json", ".geojson"):
         raise Problem("use a .csv, .tsv or .geojson file. For Parquet, see "
-                      "src/build_label_batches.py")
+                      "`plotcall batches`")
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / f"points{suffix}"
         path.write_text(text, encoding="utf-8")
@@ -338,7 +332,7 @@ class EarthEngine:
             from google.oauth2.credentials import Credentials
         except ImportError:
             return self.missing("the Earth Engine package is not installed. Start with: "
-                                "uv run --extra bake plotcall.py")
+                                "uv run --extra bake plotcall")
         with self.lock:
             try:
                 if self.credentials is None:
@@ -398,7 +392,7 @@ def file_id(campaign: str, folder: Path) -> str:
 
 def campaign_file(config: Config, labels_dir: Path, outdir: Path | None = None) -> dict:
     """Settings, points and assignments as one file. See app/js/campaign_file.js."""
-    outdir = outdir or APP / "batches"
+    outdir = outdir or BATCHES
     campaign = config.campaign
     if not campaign:
         raise Problem("save the setup first: the campaign has no name yet")
@@ -522,6 +516,15 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Security-Policy", "frame-ancestors 'self'")
         super().end_headers()
 
+    def translate_path(self, path):
+        """A campaign's own batches are beside its settings, which for an
+        installed copy is not the folder the app is in."""
+        found = Path(super().translate_path(path))
+        if not IN_CHECKOUT and found.is_relative_to(APP / "batches"):
+            own = BATCHES / found.relative_to(APP / "batches")
+            return str(own)
+        return str(found)
+
     # -- reading ------------------------------------------------------------
     def do_HEAD(self):
         if self.allowed():
@@ -570,7 +573,7 @@ class Handler(SimpleHTTPRequestHandler):
     def get_status(self, query):
         campaign = self.config.campaign
         ee = self.earth_engine.token() if query.get("ee") else {}
-        examples = sorted(p.stem for p in (ROOT / "examples").glob("*.yaml"))
+        examples = sorted(p.stem for p in (EXAMPLES).glob("*.yaml"))
         self.reply_json({
             "local": True, "campaign": campaign, "config": str(self.config.path),
             "labels": len(self.labels.rows(campaign)) if campaign else 0,
@@ -586,7 +589,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply_json({"ok": False, "error": str(err)})
 
     def get_example(self, name):
-        path = ROOT / "examples" / f"{name}.yaml"
+        path = EXAMPLES / f"{name}.yaml"
         if not re.fullmatch(r"[a-z0-9-]+", name) or not path.exists():
             self.reply_json({"ok": False, "error": "no such example"}, 404)
         else:
@@ -697,14 +700,16 @@ def make_server(config_path: Path, port: int, labels_dir: Path) -> ThreadingHTTP
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", type=Path, default=APP / "plotcall.yaml",
-                        help="the campaign's plotcall.yaml (default: app/plotcall.yaml)")
+    parser.add_argument("--config", type=Path, default=CONFIG,
+                        help="the campaign's plotcall.yaml (default: plotcall.yaml in app/, or in this folder when installed)")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser")
     args = parser.parse_args()
-    if not args.config.exists() and args.config != APP / "plotcall.yaml":
+    if not args.config.exists() and args.config != CONFIG:
         parser.error(f"{args.config} does not exist")
 
+    if not IN_CHECKOUT and args.config == CONFIG and not CONFIG.exists():
+        shutil.copyfile(APP / "plotcall.yaml", CONFIG)
     try:
         server = make_server(args.config.resolve(), args.port, project_data_dir("labels"))
     except OSError as err:

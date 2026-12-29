@@ -13,8 +13,7 @@ import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-import plotcall  # noqa: E402
+from plotcall import server as plotcall  # noqa: E402
 
 ONE_DATE = """
 project: {campaign: demo, title: Demo}

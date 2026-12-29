@@ -28,7 +28,7 @@ git clone https://github.com/Geethen/PlotCall.git
 cd PlotCall
 git config core.hooksPath .githooks          # refuses commits that contain a private key
 uv run python -m playwright install chromium
-uv run plotcall.py                           # opens the app
+uv run plotcall                           # opens the app
 ```
 
 Outside contributors should fork the repository and clone the fork.

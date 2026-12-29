@@ -1,7 +1,7 @@
 // Saved labels: localStorage persistence (namespaced per expert, as LS.key in app/js/app.js is),
 // CSV export/import.
 //
-// Column names are the point mode's (app/js/scheme.js `columns`), so src/label_rounds.py reads an export directly; the
+// Column names are the point mode's (app/js/scheme.js `columns`), so src/plotcall/label_rounds.py reads an export directly; the
 // columns that only the map mode has (epsg ... geometry) come after them.
 import { LABEL_CELL_M, type S2Cell, utmForward, utmInverse } from "./cell.js";
 import type { LonLat, PolyCells, Run } from "./polygon.js";

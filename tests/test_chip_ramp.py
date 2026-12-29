@@ -27,7 +27,6 @@ import pytest
 
 ROOT = Path(__file__).parents[1]
 APP_DIR = ROOT / "app"
-sys.path.insert(0, str(ROOT / "src"))
 
 
 def _app_src() -> str:
@@ -41,8 +40,8 @@ def _app_src() -> str:
 
 APP_SRC = _app_src()
 
-import build_batch_chips as C          # noqa: E402
-import build_batch_dense as D          # noqa: E402
+from plotcall import build_batch_chips as C          # noqa: E402
+from plotcall import build_batch_dense as D          # noqa: E402
 
 NODE = shutil.which("node") or shutil.which("nodejs")
 

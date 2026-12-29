@@ -963,7 +963,7 @@ const KNOWN = new Set(['id','point_id','plot_id','cell_id','lon','lat','longitud
   'reference','meta','meta_after','geometry','type','primary_expert','required_readers',
   'evidence','cell','assigned','assigned_note','wayback']);
 /** The columns the app does not know: those named `show_…`, or all the others.
- *  SHOW_PREFIX in src/build_label_batches.py is the same rule. */
+ *  SHOW_PREFIX in src/plotcall/build_label_batches.py is the same rule. */
 function otherColumns(props, shown) {
   const out = {};
   for (const k of Object.keys(props)) {
@@ -5332,7 +5332,7 @@ async function eeServiceTokenOnce() {
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const body = await res.json().catch(() => null);
   if (!body || !body.access_token) {
-    // plotcall.py says what to run; a published site without a service account
+    // The local server says what to run; a published site without a service account
     // is simply not set up for it, which is no error.
     if (CFG.localServer && body && body.error) throw new Error(body.error);
     if (!body || body.configured === false || body.ok === true) return null;
@@ -6788,7 +6788,7 @@ function initEE() {
 // ---------------------------------------------
 // Hosting is static: an app folder on a bucket, no service. Point values and the
 // annual index timeline are therefore computed once, at batch build time, by
-// src/build_batch_evidence.py and carried inside the batch JSON. The whole
+// src/plotcall/build_batch_evidence.py and carried inside the batch JSON. The whole
 // labelling loop — the queues, the form, the timeline, the point values, the
 // save — works with Earth Engine never signed in. Only the Sentinel-2 chips are
 // live browser Earth Engine, because a filmstrip of PNGs is the one thing that
@@ -7833,7 +7833,7 @@ function chipKey(p, year, opts) {
 
 /** The compositing window for a point at this latitude.
  *
- *  MUST MATCH `growing_season` in src/build_batch_evidence.py. The timeline in
+ *  MUST MATCH `growing_season` in src/plotcall/build_batch_evidence.py. The timeline in
  *  the panel is baked with that function and the chips are rendered with this
  *  one; if they diverge, the filmstrip and the chart are two different pictures
  *  of two different seasons and every disagreement between them is an artefact.
@@ -7860,7 +7860,7 @@ function growingSeason(lat) {
 // ── baked filmstrips ────────────────────────────────────────────────────────
 // The fastest chip is the one Earth Engine was asked for last week.
 //
-// `src/build_batch_chips.py` bakes each point's nine years into ONE sprite next
+// `src/plotcall/build_batch_chips.py` bakes each point's nine years into ONE sprite next
 // to the batch, and this reads it: opening a point then costs a single static
 // file and no Earth Engine at all. It is `warm_ts_cache.py` from the DIST-ALERT
 // inspector, for a host with no server to warm -- that app computes nothing

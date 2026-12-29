@@ -7,13 +7,13 @@ on:
     branches: [main]
     paths:
       - 'app/**'
-      - 'src/label_cell.py'
-      - 'src/label_rounds.py'
-      - 'src/build_label_batches.py'
-      - 'src/build_batch_chips.py'
-      - 'src/build_batch_dense.py'
-      - 'src/build_batch_evidence.py'
-      - 'src/build_batch_wayback.py'
+      - 'src/plotcall/label_cell.py'
+      - 'src/plotcall/label_rounds.py'
+      - 'src/plotcall/build_label_batches.py'
+      - 'src/plotcall/build_batch_chips.py'
+      - 'src/plotcall/build_batch_dense.py'
+      - 'src/plotcall/build_batch_evidence.py'
+      - 'src/plotcall/build_batch_wayback.py'
       - 'tests/test_label_app.py'
       - 'tests/test_label_cell.py'
       - 'tests/test_label_rounds.py'
@@ -28,19 +28,19 @@ on:
       - 'tests/test_wayback_*.py'
       - 'docs/guides/improve-a-map.md'
       - 'mapper/**'
-      - 'plotcall.py'
+      - 'src/plotcall/*.py'
       - 'examples/**'
       - '.github/workflows/tests.yml'
   pull_request:
     paths:
       - 'app/**'
-      - 'src/label_cell.py'
-      - 'src/label_rounds.py'
-      - 'src/build_label_batches.py'
-      - 'src/build_batch_chips.py'
-      - 'src/build_batch_dense.py'
-      - 'src/build_batch_evidence.py'
-      - 'src/build_batch_wayback.py'
+      - 'src/plotcall/label_cell.py'
+      - 'src/plotcall/label_rounds.py'
+      - 'src/plotcall/build_label_batches.py'
+      - 'src/plotcall/build_batch_chips.py'
+      - 'src/plotcall/build_batch_dense.py'
+      - 'src/plotcall/build_batch_evidence.py'
+      - 'src/plotcall/build_batch_wayback.py'
       - 'tests/test_label_app.py'
       - 'tests/test_label_cell.py'
       - 'tests/test_label_rounds.py'
@@ -55,7 +55,7 @@ on:
       - 'tests/test_wayback_*.py'
       - 'docs/guides/improve-a-map.md'
       - 'mapper/**'
-      - 'plotcall.py'
+      - 'src/plotcall/*.py'
       - 'examples/**'
       - '.github/workflows/tests.yml'
   workflow_dispatch:
@@ -122,7 +122,7 @@ jobs:
           # not even collect -- and the chip-bake tests it feeds are the ones
           # that catch the strip silently falling back to live Earth Engine.
           #
-          # pyproj likewise: `src/label_cell.py` imports it inside `cell()` to
+          # pyproj likewise: `src/plotcall/label_cell.py` imports it inside `cell()` to
           # do the lon/lat -> UTM -> lon/lat round trip that names the labelled
           # pixel. The lazy import is what hid it -- every module still
           # imported, so the failure landed test by test rather than at
@@ -160,7 +160,7 @@ jobs:
         run: |
           set -o pipefail
           # test_label_cell.py is the guard on what a label MEANS: it runs
-          # the app's own `s2Cell()` in node against `src/label_cell.py`, and
+          # the app's own `s2Cell()` in node against `src/plotcall/label_cell.py`, and
           # the two disagreeing means the interpreter judges one footprint
           # while the builders reduce over another. It was written and then
           # not listed here, which is the state the header calls a comment.

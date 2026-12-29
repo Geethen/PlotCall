@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 """Bake Esri Wayback capture dates for each expert's first few points.
 
 WHY THIS EXISTS
@@ -60,7 +59,7 @@ from pathlib import Path
 
 import yaml
 
-CONFIG = Path(__file__).resolve().parents[1] / "app" / "plotcall.yaml"
+from .project_paths import CONFIG
 
 VERSION = "wbm1"                    # app.js WB_BAKE_VERSION
 WAYBACK_CONFIG_URL = ("https://s3-us-west-2.amazonaws.com/"

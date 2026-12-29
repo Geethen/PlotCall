@@ -60,7 +60,7 @@ Share it only with the one to three people who analyse or adjudicate.
 5. Ask analysts to download or copy the data instead of editing in place. Or read it from R or Python without opening the Sheet:
 
    ```bash
-   python src/label_rounds.py --url "https://script.google.com/macros/s/AKfy…/exec?token=YOUR_TOKEN" --campaign example
+   uv run plotcall rounds --url "https://script.google.com/macros/s/AKfy…/exec?token=YOUR_TOKEN" --campaign example
    ```
 
    Keep `?token=…` on the address when you set a token: every action except `ping` refuses a request without it.

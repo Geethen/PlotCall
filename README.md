@@ -94,7 +94,7 @@ Install [`uv`](https://docs.astral.sh/uv/), then:
 ```bash
 git clone https://github.com/Geethen/PlotCall.git
 cd PlotCall
-uv run plotcall.py
+uv run plotcall
 ```
 
 Your browser opens the **Setup** page. Choose your classes, dates and evidence, press **Try it** to see them on example points, then add a CSV of your own points and start labelling. Labels are saved on your computer in `data/labels/<campaign>.csv`. The demo batch is there to try first; its points are examples, not a sample.
@@ -104,7 +104,7 @@ High-resolution imagery works straight away. For Sentinel-2 evidence and Earth E
 ```bash
 uv run --extra bake earthengine authenticate
 uv run --extra bake earthengine set_project YOUR-PROJECT
-uv run --extra bake plotcall.py
+uv run --extra bake plotcall
 ```
 
 To hand a campaign to labellers, press **Share with labellers** on the Setup page and send them the file: they [open it](https://geethen.github.io/PlotCall/open.html), pick their name and start. To collect their labels automatically, [attach a Google Sheet](docs/guides/google-sheet-backend.md) and [publish the app](docs/guides/publish-github-pages.md).
@@ -154,7 +154,7 @@ PlotCall supports this workflow; it does not choose the sampling design or adjud
 The candidate file must contain longitude and latitude columns. [Prepare your points](docs/guides/prepare-points.md) shows how to write it from R or Earth Engine, and which mistakes the builder does not catch. Common optional fields include `id`, `channel`, `rank`, `score`, `cell_km`, `primary_expert` and `required_readers`.
 
 ```bash
-python src/build_label_batches.py \
+uv run plotcall batches \
   --candidates candidates.csv \
   --channel coverage \
   --batch-size 100 \
@@ -170,7 +170,7 @@ Available acquisition-channel labels are `coverage`, `uncertainty`, `retrieval` 
 For calibration, provide points with an agreed transition column:
 
 ```bash
-python src/build_label_batches.py \
+uv run plotcall batches \
   --candidates calibration.csv \
   --calibration \
   --reference-col transition \
@@ -194,10 +194,10 @@ earthengine authenticate
 Then build the desired products:
 
 ```bash
-python src/build_batch_evidence.py --batch app/batches/b001.json
-python src/build_batch_chips.py --batch app/batches/b001.json
-python src/build_batch_dense.py --batch app/batches/b001.json
-python src/build_batch_wayback.py --batch app/batches/b001.json   # archive capture dates; no account needed
+uv run --extra bake plotcall evidence --batch app/batches/b001.json
+uv run --extra bake plotcall chips --batch app/batches/b001.json
+uv run --extra bake plotcall dense --batch app/batches/b001.json
+uv run plotcall wayback --batch app/batches/b001.json   # archive capture dates; no account needed
 ```
 
 See [Earth Engine access for baking](docs/guides/earth-engine-for-baking.md) for setting up the Cloud project and default project the bakers rely on.
@@ -254,8 +254,8 @@ Important exported fields include `class_2018`, `class_2024`, `transition`, `con
 Download labels from the backend or combine local exports:
 
 ```bash
-python src/label_rounds.py --url "YOUR_APPS_SCRIPT_EXEC_URL" --campaign example
-python src/label_rounds.py --csv exports/*.csv --campaign example
+uv run plotcall rounds --url "YOUR_APPS_SCRIPT_EXEC_URL" --campaign example
+uv run plotcall rounds --csv exports/*.csv --campaign example
 ```
 
 The report describes returned calls, exclusions, disagreement and observed change yield. If a decision threshold is part of the design, supply it explicitly with `--binding`. An observed yield is conditional on the sample and interpretation process; it is not a population prevalence estimate unless the sampling design supports that inference.
@@ -317,9 +317,10 @@ app/
   js/settings.js          defines and checks what plotcall.yaml may contain
   batches/                manifest, batches and optional evidence sidecars
   apps_script/Code.gs     optional Google Sheets and token backend
-plotcall.py               run everything on your own computer
 examples/                 campaigns to copy
-src/
+src/plotcall/             the `plotcall` Python package and command
+  cli.py                  the command: run, batches, rounds, evidence, ...
+  server.py               run everything on your own computer
   build_label_batches.py  candidate table to finite batches
   build_batch_evidence.py summary evidence builder
   build_batch_chips.py    Sentinel-2 filmstrip builder
