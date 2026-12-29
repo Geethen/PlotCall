@@ -519,6 +519,33 @@ def test_the_model_result_waits_for_the_label(site):
     assert "0.900" in page.text_content("#model-hint-body")
 
 
+def test_a_one_date_campaign_can_be_audited(site):
+    site.configure(ONE_DATE)
+    path = site.folder / "batches" / "demo-r1-001.json"
+    batch = json.loads(path.read_text())
+    batch["audit"] = True
+    for p in batch["points"]:
+        p["assigned"] = ["forest"]
+    path.write_text(json.dumps(batch))
+    page = site.open("label_app.html?batch=batches/demo-r1-001.json&expert=e1")
+    page.wait_for_function("typeof S !== 'undefined' && S.points.length > 0")
+    page.evaluate("hideLoading()")
+    page.wait_for_timeout(600)
+    here = page.evaluate("S.points[S.i].id")
+    page.keyboard.press("s")                          # water; the file says forest
+    page.keyboard.press("2")
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#cal-feedback .audit-reason")
+    assert page.evaluate("S.points[S.i].id") == here
+    page.click("#cal-feedback [data-reason=ambiguous]")
+    page.wait_for_function("Outbox.size() === 0 && SYNC.state === 'accepted'", timeout=15000)
+    [row] = site.labels()
+    assert (row["class_2021"], row["assigned"], row["blind_transition"],
+            row["mismatch_reason"]) == ("water", "forest", "water", "ambiguous")
+    assert "blind_transition" in page.evaluate("toCSV(Object.values(S.labels))").split("\n")[0]
+    assert page.problems == []
+
+
 def test_a_batch_for_everyone_says_so_and_can_be_completed(site):
     page = start(site)
     page.evaluate("showBatchPicker('')")

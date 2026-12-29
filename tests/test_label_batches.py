@@ -393,3 +393,22 @@ def test_points_are_grouped_so_each_window_is_composited_once():
     assert sorted(len(v) for v in groups.values()) == [1, 1, 2]
     assert set(groups) == {"northern (Jun-Sep)", "southern (Dec-Mar)",
                            "tropical (full year)"}
+
+
+def test_an_audit_batch_hides_everything_that_gives_the_label_away(tmp_path, monkeypatch):
+    """Built from an export of earlier labels: its classes and notes would
+    otherwise be shown beside the point, before the call."""
+    import build_label_batches as blb
+    table = candidates(3).assign(transition=["A -> B", "A -> A|A -> B", ""],
+                                 class_2018="A", notes="new road")
+    table.to_csv(tmp_path / "old.csv", index=False)
+    monkeypatch.setattr(sys, "argv", ["x", "--candidates", str(tmp_path / "old.csv"),
+                                      "--audit", "--assigned-col", "transition",
+                                      "--prefix", "aud", "--outdir", str(tmp_path)])
+    blb.main()
+    batch = json.loads((tmp_path / "aud001.json").read_text())
+    assert batch["audit"] is True
+    assert [p["assigned"] for p in batch["points"]] == [["A -> B"], ["A -> A", "A -> B"]]
+    assert all(p["meta"] == {} for p in batch["points"])
+    [entry] = json.loads((tmp_path / "index.json").read_text())["batches"]
+    assert entry["audit"] is True

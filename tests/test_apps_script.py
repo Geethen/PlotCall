@@ -149,3 +149,17 @@ def test_a_points_text_is_stored_as_typed():
     assert (row["confidence"], row["lon"], row["class_2018"]) == (2, 10.5, "")
     assert got["log"][1][2] == "'=2+2"
     assert run([{"rows": [sent]}, ask])["out"][1]["rows"][0]["point_id"] == "0012"
+
+
+def test_audit_columns_never_land_on_a_campaigns_own_columns():
+    """The class columns of an existing sheet start straight after COLS."""
+    assert run([{"action": "ping"}])["out"][0]["audit_columns"] is True
+    before = run([{"rows": [label(class_2020="forest")]}])["grid"]
+    got = run([{"rows": [label("p2", class_2020="water", assigned="forest",
+                               blind_transition="water", mismatch_reason="ambiguous")]},
+               {"action": "mine", "batch": "b1", "expert": "e1"}], before)
+    assert got["grid"][0][:len(before[0])] == before[0]
+    old, new = got["out"][1]["rows"]
+    assert old["class_2020"] == "forest" and old["blind_transition"] == ""
+    assert (new["class_2020"], new["assigned"], new["blind_transition"],
+            new["mismatch_reason"]) == ("water", "forest", "water", "ambiguous")

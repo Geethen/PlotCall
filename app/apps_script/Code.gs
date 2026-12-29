@@ -113,6 +113,11 @@ var CLASS_COL = /^class_[A-Za-z0-9_]{1,40}$/;
 // added on the right, the first time one arrives.
 var MAP_COLS = ['epsg', 'cell_x', 'cell_y', 'year_shown', 'cell_mask',
                 'geometry', 'deleted_at'];
+// What a label-audit row carries besides: the label on file, the reader's first
+// call (made before the label on file was shown), and why the two differ. Added
+// on the right too. NOT in COLS: a campaign's own class columns start straight
+// after COLS, and a longer COLS would write over them.
+var AUDIT_COLS = ['assigned', 'blind_transition', 'mismatch_reason'];
 
 /** Every column in the sheet, in order: COLS, then the ones added since.
  *  `rows` (a POST) may add more; call that form only under the write lock. */
@@ -125,7 +130,8 @@ function columns_(sh, rows) {
   var before = cols.length;
   (rows || []).forEach(function (r) {
     Object.keys(r).forEach(function (k) {
-      if ((CLASS_COL.test(k) || MAP_COLS.indexOf(k) >= 0) && cols.indexOf(k) < 0)
+      if ((CLASS_COL.test(k) || MAP_COLS.indexOf(k) >= 0 || AUDIT_COLS.indexOf(k) >= 0)
+          && cols.indexOf(k) < 0)
         cols.push(k);
     });
   });
@@ -881,6 +887,9 @@ function doGet(e) {
                    // ...and the map mode sends nothing to one that does not
                    // say this: it would drop the outlines without a word.
                    map_labels: true,
+                   // ...and holds label-audit rows back from one that does not
+                   // say this: it would drop the reader's blind call.
+                   audit_columns: true,
                    token_required: !!SUBMIT_TOKEN,
                    ee_service_account: !!PropertiesService.getScriptProperties()
                      .getProperty(EE_KEY_PROP) });

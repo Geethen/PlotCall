@@ -20,6 +20,7 @@ Columns are matched **by name**, so their order does not matter.
 | `rank`, `score` | no | Your own ordering or model score. |
 | `cell_km` | no | Width of the dashed context square, in km. Default 5. |
 | `reference` | calibration only | The agreed answer for a calibration point. |
+| `assigned` | label audit only | The label the point already has. See [Label audit](../../app/README.md#label-audit). |
 | `primary_expert` | no | The reader id assigned to the point, e.g. `e1`. |
 | `required_readers` | no | Reader ids separated by `\|`, e.g. `e1\|e2`. |
 

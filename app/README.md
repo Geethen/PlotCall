@@ -149,6 +149,25 @@ python src/build_label_batches.py \
 
 Reference labels should be produced by a documented process. They are not made correct merely by being placed in a calibration file.
 
+## Label audit
+
+A label audit has points that already carry a label read again, without showing it:
+
+```bash
+python src/build_label_batches.py \
+  --candidates earlier_labels.csv \
+  --campaign example \
+  --audit \
+  --assigned-col transition \
+  --prefix aud
+```
+
+Write the label on file as the app writes it: `Nature -> Cropland` for two dates, the class id for one. Where earlier readers disagreed, separate their labels with `|`; matching either counts as a match. An optional `assigned_note` column is shown with the label. All other descriptive columns are left out of the batch, because an earlier class or note would give the answer away.
+
+The label on file appears only after the reader saves a call of their own. If the two differ, the reader says why (*the label on file is wrong* or *genuinely ambiguous*) or revises. Three columns are saved: `assigned` (the label on file), `blind_transition` (the first call, never changed) and `mismatch_reason` (`assigned_wrong`, `ambiguous`, `revised`, or empty for a match). `label_rounds.py` reports audit rows apart from the round.
+
+The batch file itself contains the labels on file, so a reader who opens it can see them. A Google Sheet needs the current `Code.gs`: with an older copy, audit rows wait on the reader's computer until the script is redeployed.
+
 ## Close a batch
 
 A batch is marked completed for a reader when all their samples are labelled. To close it for everyone, add `"completed": true` to its entry in `batches/index.json`. Nobody is sent back to a closed batch, but it can still be opened.

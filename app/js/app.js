@@ -533,6 +533,10 @@ function batchWho(b, me = Expert.id()) {
            names: joinNames(expertNames(ids)),
            others: joinNames(expertNames(ids.filter(i => i !== me))) };
 }
+/** The channel as a person should read it: audit batches are "label audit". */
+function channelLabel(b) {
+  return (b.audit || b.channel === 'audit') ? 'label audit' : (b.channel || '');
+}
 // `#loading` is two different things wearing one overlay: five dismissible
 // dialogs (batch complete, deferred points, the sync read-out, the help brief)
 // and two GATES that must not be dismissed -- the first-run brief and the
@@ -909,6 +913,14 @@ function normalisePoints(raw, batchId) {
       // Calibration only. Pulled out explicitly so it can never fall through
       // into `meta`, which is rendered next to the buttons.
       reference: props.reference || null,
+      // Audit only (build_label_batches.py --audit): the label(s) already on file --
+      // two where earlier readers disagreed. Shown only after this reader has
+      // saved a call of their own; explicit for the same reason as `reference`,
+      // and named in KNOWN so a dropped-in file cannot leak it into `meta`.
+      assigned: Array.isArray(props.assigned) ? props.assigned.map(String)
+        : (typeof props.assigned === 'string' && props.assigned
+           ? props.assigned.split('|').map(s => s.trim()).filter(Boolean) : null),
+      assigned_note: props.assigned_note || null,
       meta: props.meta || stripKnown(props)
     };
   }).filter(p => isFinite(p.lon) && isFinite(p.lat));
@@ -924,7 +936,7 @@ function numOr(value, fallback) {
 const KNOWN = new Set(['id','point_id','plot_id','cell_id','lon','lat','longitude',
   'latitude','x','y','channel','rank','score','cell_km','prior','conformal_set',
   'reference','meta','geometry','type','primary_expert','required_readers',
-  'evidence','cell','wayback']);
+  'evidence','cell','assigned','assigned_note','wayback']);
 function stripKnown(props) {
   const out = {};
   for (const k of Object.keys(props)) if (!KNOWN.has(k)) out[k] = props[k];
@@ -954,6 +966,9 @@ function parseBatch(text, name) {
     calibration: !!obj.calibration,
     feedback: obj.feedback || 'immediate',
     stage: obj.stage || null,
+    // A label-audit batch: every point carries `assigned`, revealed after the
+    // call. See the label audit section.
+    audit: !!obj.audit,
     // Which recipe built the baked evidence. A silently changed recipe is the
     // one way a point-values table can be wrong and look right.
     evidence_version: obj.evidence_version || null,
@@ -1041,10 +1056,11 @@ function renderBatchSelect() {
     const who = w.isMine && !w.everyone
       ? ' · ' + num + ' for you' + (w.others ? ' (with ' + w.others + ')' : '')
       : (num ? ' · ' + num : '') + (w.names ? ' · ' + w.names : '');
+    const kind = channelLabel(b) === 'label audit' ? ' · label audit' : '';
     const done = batchClosed(b) || (w.isMine && batchIsDone(b))
       ? ' · \u2713 completed' : '';
     return '<option value="' + esc(b.file) + '">' + esc(b.batch_id || b.file)
-         + esc(who + done) + '</option>';
+         + esc(who + kind + done) + '</option>';
   }).join('');
   if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
 }
@@ -1088,7 +1104,8 @@ function adoptBatch(batch) {
     if (rec && !rec._synced) Outbox.add(rec);
   $('batch-line').innerHTML = esc(batch.batch_id) + ' · '
     + batch.points.length + ' samples'
-    + (batch.channel ? ' · <b>' + esc(batch.channel) + '</b> channel' : '')
+    + (batch.audit || batch.channel === 'audit' ? ' · <b>label audit</b>'
+       : batch.channel ? ' · <b>' + esc(batch.channel) + '</b> channel' : '')
     + (batch.calibration
        ? ' · <b style="color:var(--violet)">calibration'
          + (batch.stage ? ' · ' + esc(batch.stage) : '') + '</b>' : '');
@@ -1133,9 +1150,15 @@ function batchOpeningNote(batch) {
     bits.push('<b>Teaching set.</b> You are told the agreed answer after every '
       + 'interpretation, so the legend is learned here rather than argued about later. '
       + 'Do the qualification set afterwards.');
+  else if (batch.audit)
+    bits.push('<b>Label audit.</b> Every sample already has a label on file. '
+      + 'It stays hidden until you save your own call; then it is shown, and if '
+      + 'the two differ you say why, or revise. Your first call is kept as the '
+      + 'blind reading either way.');
   if (batch.instructions) bits.push(esc(batch.instructions));
   if (!bits.length) return null;
-  return { title: batch.calibration ? 'Calibration' : 'About this batch',
+  return { title: batch.calibration ? 'Calibration'
+             : batch.audit ? 'Label audit' : 'About this batch',
            body: '<div class="sub left">' + bits.map(b => '<p style="margin-top:8px">'
              + b + '</p>').join('') + '</div>' };
 }
@@ -1546,6 +1569,9 @@ function saveCurrent(advance) {
     app_version: APP_VERSION + (CFG.fileVersion ? '+' + CFG.fileVersion : ''),
     _synced: false
   };
+  // Only on an audit batch, so every other batch's rows are byte-for-byte what
+  // they were (and the sync guard can tell an audit row by its keys).
+  if (S.batch.audit) Object.assign(rec, auditFields(p, rec, S.labels[p.id]));
   S.labels[p.id] = rec;
   // The outbox write is the durability guarantee and stays synchronous. The
   // full-batch LS.save is not: it is a JSON.stringify of every label in the
@@ -1563,6 +1589,9 @@ function saveCurrent(advance) {
   queueSync();
   toastSaved(rec);
   perfMark('saveAck', Date.now() - t0);
+  // An audit call that matches nothing on file stays put until it has a reason
+  // or a revision: the reveal is on this point, and moving on hides it.
+  if (auditOwesReason(p, rec)) { renderAudit(p); return; }
   if (advance !== false) next();
 }
 
@@ -1827,6 +1856,7 @@ function calibrationRevealed() {
 // (a labeller's report, 2026-09-25). A called point now shows its own; an
 // uncalled one shows the call just made, which is what arrives after Enter.
 function renderCalibration(p) {
+  if (S.batch && S.batch.audit) { renderAudit(p); return; }
   const el = $('cal-feedback');
   const rec = p && S.labels[p.id];
   const f = rec && p.reference && calibrationRevealed()
@@ -1880,6 +1910,108 @@ function calibrationReview() {
     + '</div><div class="go-row"><button class="go secondary" data-act="calcsv">'
     + 'Download as CSV</button><button class="go" data-act="close">Close</button></div>';
 }
+
+// ── label audit ─────────────────────────────────────────────────────────────
+// An audit batch re-reads points that already have a label on file. The label
+// is shown only after this reader has saved a call of their own, and that first
+// call is stamped `blind_transition` and never changes: it is the unanchored
+// measurement, and the reason the reveal waits. Everything after the reveal --
+// a revised call, a reason -- is the verification, recorded beside it.
+const AUDIT_CANNOT = 'cannot interpret';
+const AUDIT_REASONS = [
+  { key: 'assigned_wrong', label: 'The label on file is wrong' },
+  { key: 'ambiguous', label: 'Genuinely ambiguous' }
+];
+
+/** A call as the audit compares it: an uninterpretable save is a call too. */
+function auditCall(rec) { return SCHEME.said(rec) || AUDIT_CANNOT; }
+
+/** The audit columns for a save, given this reader's previous revision.
+ *
+ *  `blind_transition` is the first call and is carried forward from `prev`
+ *  forever. `mismatch_reason` is '' on a match, `revised` when the reader moved
+ *  to a label on file after seeing it, and otherwise the reason they chose --
+ *  kept only while the call it explains stands. */
+function auditFields(p, rec, prev) {
+  const assigned = p.assigned || [];
+  const blind = (prev && prev.blind_transition) || auditCall(rec);
+  const final = auditCall(rec);
+  let reason = '';
+  if (assigned.includes(final)) reason = final !== blind ? 'revised' : '';
+  else if (prev && auditCall(prev) === final
+           && AUDIT_REASONS.some(r => r.key === prev.mismatch_reason))
+    reason = prev.mismatch_reason;
+  return { assigned: assigned.join('|'), blind_transition: blind,
+           mismatch_reason: reason };
+}
+
+/** The call matches nothing on file and no reason has been given. */
+function auditOwesReason(p, rec) {
+  return !!(S.batch && S.batch.audit && rec && p.assigned
+    && !p.assigned.includes(auditCall(rec)) && !rec.mismatch_reason);
+}
+
+function setAuditReason(key) {
+  const p = S.points[S.i];
+  const prev = p && S.labels[p.id];
+  if (!prev || !S.batch.audit) return;
+  // A NEW object: the outbox takes identity as the revision (see sendGroup), so
+  // mutating `prev` would let an in-flight acknowledgement swallow this change.
+  const rec = Object.assign({}, prev, { mismatch_reason: key,
+    labelled_at: new Date().toISOString(), _synced: false });
+  S.labels[p.id] = rec;
+  Outbox.add(rec);
+  markLabelsDirty();
+  patchStrip(S.i);
+  updateProgress();          // a reason is what turns the batch complete
+  queueSync();
+  next();
+}
+
+function renderAudit(p) {
+  const el = $('cal-feedback');
+  const rec = p && S.labels[p.id];
+  if (!rec || !p.assigned) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  const final = auditCall(rec);
+  const blind = rec.blind_transition || final;
+  const hit = p.assigned.includes(final);
+  let html = (p.assigned.length > 1 ? 'Two readings on file: ' : 'On file: ')
+    + p.assigned.map(a => '<b>' + esc(a) + '</b>').join(' and ') + '.';
+  if (p.assigned_note)
+    html += ' <span class="audit-note">' + esc(p.assigned_note) + '</span>';
+  html += '<br>Your blind call: <b>' + esc(blind) + '</b>'
+    + (blind !== final ? ', revised to <b>' + esc(final) + '</b>' : '') + '.';
+  if (!hit)
+    html += '<div class="audit-reasons">Why do they differ? '
+      + AUDIT_REASONS.map(r => '<button type="button" class="audit-reason'
+        + (rec.mismatch_reason === r.key ? ' on' : '') + '" data-reason="'
+        + r.key + '">' + esc(r.label) + '</button>').join('')
+      + '<div class="audit-hint">Or change your call above and save again — '
+      + 'your blind call is kept.</div></div>';
+  el.style.display = '';
+  el.className = hit ? 'hit' : 'miss';
+  el.innerHTML = html;
+  el.querySelectorAll('button.audit-reason').forEach(b => {
+    b.onclick = () => setAuditReason(b.dataset.reason);
+  });
+}
+
+/** An audit row: every audit save has a non-empty `blind_transition`. By value,
+ *  not by key -- a row restored from a current sheet carries every column,
+ *  this one empty, and must not be held as an audit row. */
+function isAuditGroup(group) {
+  return group.rows.some(r => !!r.blind_transition);
+}
+
+/** The deployed script stores the audit columns. A copy of Code.gs from before
+ *  them accepts the POST, acknowledges every row and drops the three columns --
+ *  the blind call among them -- without a word, so the rows wait here instead. */
+function sheetTakesAudit() {
+  return SYNC.auditOk;
+}
+const AUDIT_STALE = 'The Sheet script predates the label audit: audit rows are '
+  + 'held on this computer, not lost. Paste the current Code.gs into the '
+  + "Sheet's Apps Script, deploy, and reload.";
 
 const CAL_COLS = ['point_id', 'lon', 'lat', 'agree', 'you_said', 'reference',
   'confidence', 'notes', 'link'];
@@ -2431,14 +2563,19 @@ function updateProgress() {
   $('progress-wrap').setAttribute('aria-valuenow', Math.round(pct));
   $('progress-wrap').setAttribute('aria-valuetext',
     done + ' of ' + total + ' assigned samples completed');
-  // "Complete" means every sample assigned to you is called.
+  // "Complete" means every sample assigned to you is called AND, on an audit
+  // batch, none still owes the reason a mismatch asks for: that point is saved
+  // but not finished, and a green badge over it would say otherwise.
+  const owing = S.batch && S.batch.audit
+    ? S.points.filter(p => auditOwesReason(p, S.labels[p.id])).length : 0;
   const closed = batchClosed(currentEntry());
-  const complete = closed || (total > 0 && done >= total);
+  const complete = closed || (total > 0 && done >= total && !owing);
   const pill = $('pill-progress');
   pill.textContent = closed ? '\u2713 Batch completed'
     : complete ? '\u2713 Batch complete \u00B7 ' + done + ' / ' + total
-    : done + ' / ' + total;
+    : done + ' / ' + total + (owing ? ' \u00B7 ' + owing + ' need a reason' : '');
   pill.classList.toggle('ok', complete);
+  pill.classList.toggle('warn', !complete && owing > 0);
   // Re-rendered when this batch's state flips AND when the batch changes: the
   // one just left now reads from localStorage and must keep its mark.
   const stamp = (S.batch && S.batch.batch_id) + ':' + complete;
@@ -2448,6 +2585,8 @@ function updateProgress() {
     ? 'This batch is closed: its labelling round is finished for everyone.'
     : complete
     ? 'Every sample assigned to you in this batch is labelled.'
+    : owing ? owing + ' audit sample' + (owing === 1 ? '' : 's')
+      + ' differ from the label on file and still need a reason.'
     : total === S.points.length
     ? 'This batch has no reader assignments, so all ' + total + ' samples are yours.'
     : 'Your progress in this batch. Its ' + S.points.length
@@ -4383,7 +4522,8 @@ const SYNC = {
   state: 'connecting',    // one of the above
   detail: '',             // last error, shown on click
   collabError: '',        // why "who holds what" is unavailable, if it is
-  reachable: null         // null = not asked yet, true/false = answered
+  reachable: null,        // null = not asked yet, true/false = answered
+  auditOk: false          // the script says it stores the audit columns
 };
 
 let syncTimer = null;
@@ -4449,6 +4589,8 @@ async function syncPing() {
   try {
     const body = await sheetGet({ action: 'ping' });
     SYNC.reachable = !!(body && body.ok);
+    // An older script does not say, which is itself the answer.
+    SYNC.auditOk = !!(body && body.audit_columns === true);
     if (!SYNC.reachable) {
       syncState('rejected', body && body.error ? String(body.error) : 'not ok');
       return false;
@@ -4558,16 +4700,21 @@ async function syncNow() {
     return;
   }
   if (S.syncing) return;             // another call got here during the ping
+  // Re-asked on every sync while audit rows are held, not only before the first
+  // ping: a Code.gs redeployed mid-session must release them on Retry, without
+  // a reload. Costs one GET per sync, and only while the script is stale.
+  if (groups.some(isAuditGroup) && !sheetTakesAudit()) await syncPing();
 
   S.syncing = true;
   syncState('sending');
   const before = Outbox.size();      // to tell progress from a stuck queue
-  let failed = false, refused = null;
+  let failed = false, refused = null, held = false;
   try {
     // Sequential, not Promise.all: the Apps Script takes a script lock per
     // write, so parallel POSTs queue on the server anyway and only make the
     // failure modes harder to read.
     for (const group of groups) {
+      if (isAuditGroup(group) && !sheetTakesAudit()) { held = true; continue; }
       try { await sendGroup(group); }
       catch (err) {
         failed = true;
@@ -4580,6 +4727,7 @@ async function syncNow() {
     S.syncing = false;
   }
 
+  if (held && !failed && !refused) { syncState('rejected', AUDIT_STALE); return; }
   if (refused) {
     // The sheet answered and said no. Retrying on a timer will not fix a bad
     // token or an undeployed script, so say what it said and stop.
@@ -4828,10 +4976,15 @@ function renderOthers(point) {
 //: Mirrors COLS in apps_script/Code.gs, minus `received_at` (which only the
 //: sheet knows). A hand export has to be readable by label_rounds.py exactly as
 //: the sheet export is, so `expert_id` is in it.
+//: The audit's columns go in only when there is something in them.
+const AUDIT_COLS = ['assigned', 'blind_transition', 'mismatch_reason'];
 const EXPORT_COLS = SCHEME.columns();
+function exportCols(records) {
+  return records.some(r => r.blind_transition) ? EXPORT_COLS.concat(AUDIT_COLS) : EXPORT_COLS;
+}
 
 function toCSV(records, cols) {
-  cols = cols || EXPORT_COLS;
+  cols = cols || exportCols(records);
   const q = v => {
     const s = Array.isArray(v) ? v.join('|') : (v == null ? '' : String(v));
     return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
@@ -9277,9 +9430,9 @@ function batchLooksDone(entry) {
     const raw = localStorage.getItem(
       LS.key(entry.batch_id));
     if (!raw) return false;
-    const n = Object.keys(JSON.parse(raw)).length;
+    const recs = Object.values(JSON.parse(raw));
     const want = (entry.assigned && entry.assigned[Expert.id()]) || entry.n || 0;
-    return want > 0 && n >= want;
+    return want > 0 && recs.length >= want && !recs.some(auditRecOwes);
   } catch (e) { return false; }
 }
 
@@ -9291,6 +9444,15 @@ function batchIsDone(entry) {
   return batchLooksDone(entry);
 }
 
+/** A stored audit row whose call matches nothing on file and has no reason.
+ *  Read off the row alone (`assigned` is stamped on every audit save), so it
+ *  works for a batch that is not open. */
+function auditRecOwes(rec) {
+  if (!rec || !rec.assigned || !rec.blind_transition) return false;
+  return !String(rec.assigned).split('|').includes(auditCall(rec))
+    && !rec.mismatch_reason;
+}
+
 /** The picker, when there is nothing obvious to resume. Assignments first,
  *  everything else greyed but still reachable — a batch nobody is assigned is
  *  still a batch somebody may need to open. */
@@ -9299,13 +9461,14 @@ function showBatchPicker(reason) {
   const row = b => {
     const w = batchWho(b, id);
     const mine = w.isMine;
+    const kind = channelLabel(b);
     return '<button class="pick' + (mine ? '' : ' dim')
       + '" data-act="batch" data-arg="' + esc(b.file) + '">'
       + '<b>' + esc(b.batch_id || b.file) + '</b>'
       + (batchClosed(b) || (mine && batchIsDone(b))
          ? ' <span class="badge-done">\u2713 completed</span>' : '')
       + ((w.mine || b.n) ? ' · ' + (w.mine || b.n) + ' samples' : '')
-      + (b.channel ? ' · ' + esc(b.channel) : '')
+      + (kind ? ' · ' + esc(kind) : '')
       + (mine ? ' · <span style="color:var(--accent)">'
                 + (w.everyone ? 'for everyone' : 'for you'
                    + (w.others ? ' (with ' + esc(w.others) + ')' : '')) + '</span>'

@@ -684,6 +684,16 @@
 
   #pt-coords a { white-space: nowrap; }
 
+  /* Label audit: the reveal and, on a mismatch, the reason buttons. */
+  #cal-feedback .audit-note { opacity: .8; }
+  #cal-feedback .audit-reasons { margin-top: 6px; display: flex; flex-wrap: wrap;
+    gap: 6px; align-items: center; }
+  #cal-feedback button.audit-reason { font: inherit; font-size: 12px; color: inherit;
+    background: transparent; border: 1px solid currentColor; border-radius: 999px;
+    padding: 3px 10px; cursor: pointer; }
+  #cal-feedback button.audit-reason.on { color: var(--errbg); background: var(--err); }
+  #cal-feedback .audit-hint { width: 100%; font-size: 12px; opacity: .8; }
+
   #pt-others { font-size: 12px; margin: -4px 0 8px; padding: 5px 10px;
                border-radius: 999px; background: var(--violetbg);
                color: var(--violet); border: none; }

@@ -146,6 +146,31 @@ def split_calibration(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     return frame.loc[flag != 1].copy(), frame.loc[flag == 1].copy()
 
 
+def split_audit(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Label-audit rows out of the campaign rows.
+
+    An audit row re-reads a point that already has a label. It is not a new
+    sample, and would be credited to whichever channel drew the point.
+    """
+    if "blind_transition" not in frame.columns:
+        return frame, frame.iloc[0:0]
+    audited = frame["blind_transition"].fillna("").astype(str) != ""
+    return frame.loc[~audited].copy(), frame.loc[audited].copy()
+
+
+def audit_report(frame: pd.DataFrame) -> None:
+    """How often the first, blind call agreed with the label on file."""
+    hit = [str(blind) in str(on_file).split("|") for blind, on_file
+           in zip(frame["blind_transition"], frame["assigned"])]
+    print(f"\nlabel audit: {len(frame)} rows, "
+          f"{sum(hit)} blind calls ({sum(hit) / len(frame):.1%}) match the label on file")
+    reasons = frame["mismatch_reason"].fillna("").astype(str)
+    reasons = reasons.mask((reasons == "") & ~pd.Series(hit, index=frame.index),
+                           "no reason given")
+    for reason, n in reasons[reasons != ""].value_counts().items():
+        print(f"  {reason:<16} {n:>5}")
+
+
 def calibration_report(frame: pd.DataFrame) -> None:
     """Agreement with the reference, per interpreter and confusion pair."""
     good = usable(frame)
@@ -380,10 +405,13 @@ def report(all_rows: pd.DataFrame, binding: str | None = None) -> None:
     all_rows = fill_calls(all_rows)
     has_change = pd.to_numeric(all_rows["is_change"], errors="coerce").notna().any()
     frame, calibration = split_calibration(all_rows)
+    frame, audit = split_audit(frame)
+    if not audit.empty:
+        audit_report(audit)
     if not calibration.empty:
         calibration_report(calibration)
     if frame.empty:
-        print("\nno campaign rows -- this round is calibration only")
+        print("\nno campaign rows -- this round is calibration or label audit only")
         return
     good = usable(frame)
     changes = change_classes(frame)

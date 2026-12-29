@@ -53,6 +53,8 @@ COLUMNS = ["campaign", "batch_id", "point_id", "lon", "lat", "transition",
            "received_at"]
 #: What a label drawn on a map carries besides: MAP_COLS in Code.gs.
 MAP_COLUMNS = ["epsg", "cell_x", "cell_y", "year_shown", "cell_mask", "geometry"]
+#: What a label-audit row carries besides: AUDIT_COLS in Code.gs.
+AUDIT_COLUMNS = ["assigned", "blind_transition", "mismatch_reason"]
 CHECKED_COLUMNS = ["campaign", "patch", "block", "run", "expert_id", "labeller",
                    "checked_at", "labels_at_check", "cleared_at", "received_at"]
 # A painted area's cells can be longer than the 128 KB csv allows by default.
@@ -180,9 +182,9 @@ class Labels:
         extra = []
         for row in rows:
             extra += [k for k in row if k and k not in COLUMNS and k not in extra]
-        # The answers go beside the point they are about, outlines at the end.
-        drawn = [k for k in MAP_COLUMNS if k in extra]
-        extra = [k for k in extra if k not in MAP_COLUMNS]
+        # The answers go beside the point they are about, the rest at the end.
+        drawn = [k for k in AUDIT_COLUMNS + MAP_COLUMNS if k in extra]
+        extra = [k for k in extra if k not in drawn]
         return self.table(COLUMNS[:5] + extra + COLUMNS[5:] + drawn, rows)
 
     @staticmethod
@@ -197,7 +199,7 @@ class Labels:
     def add(self, incoming: list[dict]) -> list[str]:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         by_campaign: dict[str, list[dict]] = {}
-        keep = {*COLUMNS, *MAP_COLUMNS, "deleted_at"}
+        keep = {*COLUMNS, *MAP_COLUMNS, *AUDIT_COLUMNS, "deleted_at"}
         for raw in incoming:
             row = {k: ("|".join(map(str, v)) if isinstance(v, list)
                        else "" if v is None else str(v))
@@ -593,7 +595,8 @@ class Handler(SimpleHTTPRequestHandler):
         if action == "ping":
             return self.reply_json({"ok": True, "service": "plotcall-local",
                                     "key": list(KEY), "dynamic_columns": True,
-                                    "map_labels": True, "token_required": False})
+                                    "map_labels": True, "audit_columns": True,
+                                    "token_required": False})
         if action == "ee_token":
             return self.reply_json(self.earth_engine.token())
         # config.js can name another campaign than the YAML, and labels are filed

@@ -241,3 +241,14 @@ def test_a_map_campaign_can_be_shared_without_areas(tmp_path):
     path.write_text(YAML.replace("{dates", "{mode: map, dates") + "model_map: {url: layers/m.tif}\n", encoding="utf-8")
     made = plotcall.campaign_file(plotcall.Config(path), tmp_path, tmp_path)
     assert made["file"]["batches"] == [] and any("model" in w for w in made["warnings"])
+
+
+def test_audit_columns_are_kept_and_only_when_used(server):
+    assert json.loads(ask(server, "/api/labels?action=ping")[1])["audit_columns"] is True
+    ask(server, "/api/labels", {"rows": [label()]})
+    assert "blind_transition" not in rows(server)[0]
+    ask(server, "/api/labels", {"rows": [label("p2", assigned="A|B", blind_transition="C",
+                                               mismatch_reason="ambiguous")]})
+    first, second = rows(server)
+    assert first["blind_transition"] == ""
+    assert (second["assigned"], second["blind_transition"]) == ("A|B", "C")

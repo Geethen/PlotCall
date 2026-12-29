@@ -8,7 +8,8 @@ browser.
 Small batches allow an operator to inspect a completed round before issuing the
 next one. ``--experts`` assigns primary readers round-robin and marks a chosen
 fraction for independent second readings. ``--calibration`` creates teaching or
-qualification batches from points with agreed reference labels.
+qualification batches from points with agreed reference labels. ``--audit``
+has points that already carry a label read again without showing it.
 
 Usage
 -----
@@ -50,7 +51,8 @@ def show(path: Path) -> str:
 #: shown in the "about this location" table. ``rank`` and ``score`` stay hidden
 #: until a call is saved so they cannot bias the interpretation.
 FIRST_CLASS = ("id", "lon", "lat", "channel", "rank", "score", "cell_km",
-               "reference", "primary_expert", "required_readers")
+               "reference", "primary_expert", "required_readers",
+               "assigned", "assigned_note")
 
 #: Fraction of every batch that receives a deliberate second reading. Keeping
 #: this in the batch file makes the assignment reliable offline and measurable.
@@ -277,6 +279,13 @@ def to_points(frame: pd.DataFrame, channel: str | None) -> list[dict]:
             point["score"] = float(row["score"])
         if "reference" in frame.columns and pd.notna(row.get("reference")):
             point["reference"] = str(row["reference"])
+        # The label(s) already on file, shown only after the reader's own call.
+        # Several, where earlier readers disagreed, are separated by `|`.
+        if "assigned" in frame.columns and pd.notna(row.get("assigned")):
+            point["assigned"] = [s.strip() for s in str(row["assigned"]).split("|")
+                                 if s.strip()]
+            if pd.notna(row.get("assigned_note")):
+                point["assigned_note"] = str(row["assigned_note"])
         for column in ("primary_expert", "required_readers"):
             if column in frame.columns and pd.notna(row.get(column)):
                 value = row[column]
@@ -313,7 +322,8 @@ def write_batches(frame: pd.DataFrame, *, campaign: str, channel: str | None,
                   feedback: str = "immediate", stage: str | None = None,
                   experts: list[str] | None = None,
                   double_frac: float = DEFAULT_DOUBLE_FRAC,
-                  evidence: bool = False, wayback: bool = False) -> list[dict]:
+                  evidence: bool = False, audit: bool = False,
+                  wayback: bool = False) -> list[dict]:
     outdir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     manifest = []
@@ -337,6 +347,8 @@ def write_batches(frame: pd.DataFrame, *, campaign: str, channel: str | None,
             "experts": experts or None,
             "points": points,
         }
+        if audit:
+            payload["audit"] = True
         if evidence:
             from build_batch_evidence import (add_evidence, configured_years,
                                               size_note)
@@ -353,7 +365,7 @@ def write_batches(frame: pd.DataFrame, *, campaign: str, channel: str | None,
         manifest.append({"batch_id": batch_id, "file": path.name,
                          "n": len(points), "channel": channel,
                          "calibration": calibration, "stage": stage,
-                         "created": now,
+                         "audit": audit, "created": now,
                          # The app lists only its own campaign's batches.
                          "campaign": campaign,
                          # Per expert, so the app can answer "resume my assigned
@@ -430,6 +442,15 @@ def main() -> None:
                              "assesses. BOTH precede any real batch, in that "
                              "order -- a single mixed set neither teaches "
                              "reliably nor measures anything.")
+    parser.add_argument("--audit", action="store_true",
+                        help="build a label-audit batch: every point already has "
+                             "a label, which the app shows only after the "
+                             "interpreter has saved their own. Needs --assigned-col.")
+    parser.add_argument("--assigned-col", default="assigned",
+                        help="column holding the label on file, written as the app "
+                             "writes it: `Nature -> Cropland` for two dates, the "
+                             "class id for one. Separate several with `|` "
+                             "(default 'assigned')")
     parser.add_argument("--experts",
                         help="comma-separated expert ids from plotcall.yaml, e.g. "
                              "e1,e2. Points are assigned round-robin and the "
@@ -480,6 +501,9 @@ def main() -> None:
     if stage and not args.calibration:
         parser.error("--stage only means anything with --calibration")
 
+    if args.audit and args.calibration:
+        parser.error("--audit and --calibration are different batches")
+
     experts = ([e.strip() for e in args.experts.split(",") if e.strip()]
                if args.experts else None)
     if experts and len(experts) < 2 and args.double_frac > 0:
@@ -494,6 +518,20 @@ def main() -> None:
         frame = frame.loc[frame["reference"].notna()
                           & (frame["reference"].astype(str) != "")].copy()
         instructions = instructions or CALIBRATION_NOTE[stage or "teach"]
+
+    if args.audit:
+        if args.assigned_col not in frame.columns:
+            parser.error(f"--audit needs a '{args.assigned_col}' column; "
+                         f"the table has {sorted(frame.columns)[:12]}")
+        frame = frame.rename(columns={args.assigned_col: "assigned"})
+        frame = frame.loc[frame["assigned"].notna()
+                          & (frame["assigned"].astype(str).str.strip() != "")].copy()
+        # A table of earlier labels also holds their classes and notes, and other
+        # columns are shown beside the point. Any of them would give it away.
+        dropped = [c for c in frame.columns if c not in FIRST_CLASS]
+        if dropped:
+            print(f"  left out, so nothing gives the label away: {', '.join(dropped)}")
+        frame = frame.drop(columns=dropped)
 
     if "id" not in frame.columns:
         frame = frame.reset_index(drop=True)
@@ -514,7 +552,8 @@ def main() -> None:
                             calibration=args.calibration,
                             feedback=feedback, stage=stage, experts=experts,
                             double_frac=args.double_frac,
-                            evidence=args.evidence, wayback=args.wayback)
+                            evidence=args.evidence, audit=args.audit,
+                            wayback=args.wayback)
     write_manifest(entries, args.outdir, merge=not args.replace_manifest)
 
     if not args.evidence:

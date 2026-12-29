@@ -144,3 +144,18 @@ def test_a_half_filled_two_date_row_is_not_a_call():
     frame = pd.DataFrame({"campaign": ["c", "c"], "class_2018": ["A", "A"],
                           "class_2024": ["", "B"], "transition": ["", "A -> B"]})
     assert list(label_rounds.fill_calls(frame)["transition"]) == ["", "A -> B"]
+
+
+def test_audit_rows_are_reported_apart_from_the_round(capsys):
+    def audit(point, blind, final, reason=""):
+        return dict(row(point, "e1", final), is_change=0, assigned="A -> A|B -> B",
+                    blind_transition=blind, mismatch_reason=reason)
+    rows = frame([audit("p1", "A -> A", "A -> A"), audit("p2", "A -> B", "A -> A", "revised"),
+                  audit("p3", "A -> B", "A -> B"),
+                  dict(row("p4", "e1", "A -> A"), is_change=0)])
+    kept, audited = label_rounds.split_audit(rows)
+    assert list(kept.point_id) == ["p4"] and len(audited) == 3
+    label_rounds.audit_report(audited)
+    out = capsys.readouterr().out
+    assert "1 blind calls (33.3%)" in out
+    assert "revised" in out and "no reason given" in out
