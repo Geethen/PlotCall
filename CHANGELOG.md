@@ -15,6 +15,8 @@ No version has been released yet, so earlier changes are grouped by date.
 
 ### Added
 
+- **A worked example.** Twelve points and two simulated readers, with the report they should give and how each number is worked out. It needs no account.
+- **`CITATION.cff`** and **`THIRD_PARTY_LICENSES.md`.**
 - **An installable Python package.** `import plotcall` gives the functions that name a label cell, prepare points and measure agreement. Installed outside the repository, `plotcall` keeps the campaign in the folder you start it from.
 - **Label audits.** Readers can re-read samples that already have a label. The existing label appears only after they save their own answer, and their first answer is kept even if they revise it. If the two differ, they give a reason. Round reports list audits separately.
 - **Archive capture dates prepared in advance.** `plotcall wayback` stores the dates for each reader's first samples, so they appear without waiting. No account is needed.
@@ -33,6 +35,7 @@ No version has been released yet, so earlier changes are grouped by date.
 
 ### Fixed
 
+- Round reports count the points with a change call in each batch. Before, a point that two readers both called a change counted twice.
 - The page header no longer says how a batch was selected, for example "uncertainty channel".
 - A model's `prior` and `conformal_set` from a points file are shown only after the save, as intended.
 - Round reports no longer treat the same sample ID in two batches or campaigns as one sample.

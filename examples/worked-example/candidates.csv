@@ -1,0 +1,13 @@
+id,lon,lat,channel,model_class
+w01,10.7522,59.9139,random,Nature
+w02,10.8204,59.8911,random,Built-up
+w03,10.6377,59.9502,random,Nature
+w04,10.9581,59.9718,random,Cropland
+w05,11.0416,59.8203,random,Nature
+w06,10.7043,59.7420,random,Cropland
+w07,10.9120,59.8655,uncertainty,Built-up
+w08,11.1302,59.9333,uncertainty,Built-up
+w09,10.8867,59.7008,uncertainty,Built-up
+w10,11.0055,60.0127,uncertainty,Cropland
+w11,10.5698,59.8406,uncertainty,Built-up
+w12,10.7911,59.6532,uncertainty,Built-up

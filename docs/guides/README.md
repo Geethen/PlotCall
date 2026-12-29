@@ -5,6 +5,7 @@ Short, step-by-step guides for setting up PlotCall. They are listed in the order
 | Guide | You need it when |
 | --- | --- |
 | [Run PlotCall on your own computer](run-locally.md) | You want to try the app before setting up anything online |
+| [Worked example: from points to a report](worked-example.md) | You want to see every step, or to check an installation |
 | [Configuring PlotCall](../configuration.md) | You want your own classes, dates, evidence or map layers |
 | [Improve a map with your corrections](improve-a-map.md) | You have a classified map and want better training data |
 | [Prepare your points from R or Earth Engine](prepare-points.md) | You have sample points and need to turn them into batches |

@@ -233,3 +233,6 @@ __marimo__/
 *-key.json
 credentials.json
 .Renviron
+
+# npm
+node_modules/

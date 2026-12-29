@@ -36,7 +36,7 @@ Outside contributors should fork the repository and clone the fork.
 ## Run the tests
 
 ```bash
-uv run --with rasterio --with scikit-learn python -m pytest
+uv run python -m pytest
 ```
 
 The browser tests take several minutes. While working, run only the file you need, for example `uv run python -m pytest tests/test_label_batches.py`. Tests that need Chromium or Node are skipped when it is missing, so check the summary for skips before relying on a pass.

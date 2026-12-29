@@ -477,13 +477,15 @@ def report(all_rows: pd.DataFrame, binding: str | None = None) -> None:
     many = "campaign" in frame.columns and frame["campaign"].nunique() > 1
     if many:
         print("  ! several campaigns are pooled here. Use --campaign to report one.")
-    per_batch = frame.groupby(["campaign", "batch_id"] if many else ["batch_id"]).agg(
-        n=("point_id", "nunique"),
-        change=("is_change", lambda s: pd.to_numeric(s, errors="coerce").sum()))
+    # Points, not calls: two readers who both saw a change saw one change.
+    changed = pd.to_numeric(frame["is_change"], errors="coerce").eq(1)
+    per_batch = frame.assign(_change=frame["point_id"].where(changed)).groupby(
+        ["campaign", "batch_id"] if many else ["batch_id"]).agg(
+        n=("point_id", "nunique"), change=("_change", "nunique"))
     for batch, row in per_batch.iterrows():
         batch = " / ".join(map(str, batch)) if many else batch
         print(f"  {batch:<12} {int(row['n']):>5} points"
-              + (f", {int(row['change']):>4} change" if has_change else ""))
+              + (f", {int(row['change']):>4} with a change call" if has_change else ""))
 
     print("\ntransitions:" if has_change else "\nclasses:")
     for cls, count in good["transition"].value_counts().items():

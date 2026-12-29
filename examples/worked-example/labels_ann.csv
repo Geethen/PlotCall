@@ -1,0 +1,13 @@
+campaign,batch_id,point_id,lon,lat,class_2018,class_2024,transition,is_change,flags,confidence,notes,channel,rank,expert_id,labeller,labelled_at,seconds_on_point
+worked-example,w001,w01,10.7522,59.9139,nature,nature,Nature -> Nature,0,,high,simulated,random,1,ann,Ann (simulated),2026-01-12T09:00:00.000Z,40
+worked-example,w001,w02,10.8204,59.8911,built,built,Built-up -> Built-up,0,,high,simulated,random,2,ann,Ann (simulated),2026-01-12T09:02:00.000Z,42
+worked-example,w001,w03,10.6377,59.9502,nature,nature,Nature -> Nature,0,,high,simulated,random,3,ann,Ann (simulated),2026-01-12T09:04:00.000Z,44
+worked-example,w001,w04,10.9581,59.9718,crop,crop,Cropland -> Cropland,0,,low,simulated,random,4,ann,Ann (simulated),2026-01-12T09:06:00.000Z,46
+worked-example,w001,w05,11.0416,59.8203,nature,built,Nature -> Built-up,1,,high,simulated,random,5,ann,Ann (simulated),2026-01-12T09:08:00.000Z,48
+worked-example,w001,w06,10.7043,59.7420,crop,crop,Cropland -> Cropland,0,,high,simulated,random,6,ann,Ann (simulated),2026-01-12T09:10:00.000Z,50
+worked-example,w001,w07,10.9120,59.8655,nature,built,Nature -> Built-up,1,,high,simulated,uncertainty,7,ann,Ann (simulated),2026-01-12T09:12:00.000Z,52
+worked-example,w001,w08,11.1302,59.9333,crop,built,Cropland -> Built-up,1,,low,simulated,uncertainty,8,ann,Ann (simulated),2026-01-12T09:14:00.000Z,54
+worked-example,w001,w09,10.8867,59.7008,nature,built,Nature -> Built-up,1,,low,simulated,uncertainty,9,ann,Ann (simulated),2026-01-12T09:16:00.000Z,56
+worked-example,w001,w10,11.0055,60.0127,crop,crop,Cropland -> Cropland,0,,high,simulated,uncertainty,10,ann,Ann (simulated),2026-01-12T09:18:00.000Z,58
+worked-example,w001,w11,10.5698,59.8406,nature,built,Nature -> Built-up,1,,high,simulated,uncertainty,11,ann,Ann (simulated),2026-01-12T09:20:00.000Z,60
+worked-example,w001,w12,10.7911,59.6532,built,built,Built-up -> Built-up,0,,high,simulated,uncertainty,12,ann,Ann (simulated),2026-01-12T09:22:00.000Z,62

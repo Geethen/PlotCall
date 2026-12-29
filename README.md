@@ -99,6 +99,8 @@ uv run plotcall
 
 Your browser opens the **Setup** page. Choose your classes, dates and evidence, press **Try it** to see them on example points, then add a CSV of your own points and start labelling. Labels are saved on your computer in `data/labels/<campaign>.csv`. The demo batch is there to try first; its points are examples, not a sample.
 
+To see every step from points to a report, with results you can check, follow the [worked example](docs/guides/worked-example.md).
+
 High-resolution imagery works straight away. For Sentinel-2 evidence and Earth Engine layers, sign in once and start with the extra package:
 
 ```bash
@@ -294,13 +296,13 @@ Preserve the deployed app version, batch files, evidence metadata and written pr
 ## Tests
 
 ```bash
-python -m pytest
+uv run python -m pytest
 ```
 
 Browser tests use Playwright. Install its browser runtime when required:
 
 ```bash
-python -m playwright install chromium
+uv run python -m playwright install chromium
 ```
 
 <p align="right"><a href="#contents">↑ back to contents</a></p>
@@ -336,8 +338,10 @@ docs/guides/              step-by-step setup guides
 
 <p align="right"><a href="#contents">↑ back to contents</a></p>
 
+To report a problem or send a change, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License and attribution
 
-Code is released under the MIT License. Imagery and derived products retain the terms and attribution requirements of their source datasets. The interface includes source attribution for the default map and evidence layers.
+Code is released under the MIT License. The libraries that ship with it are listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). To cite PlotCall, use [CITATION.cff](CITATION.cff). Imagery and derived products retain the terms and attribution requirements of their source datasets. The interface includes source attribution for the default map and evidence layers.
 
 <p align="right"><a href="#contents">↑ back to contents</a></p>

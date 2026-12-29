@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+title: "PlotCall: blind, pixel-exact visual interpretation of land cover in the browser"
+message: "If you use PlotCall, please cite it using these details, with the version or commit you used."
+type: software
+authors:
+  - given-names: Geethen
+    family-names: Singh
+repository-code: "https://github.com/Geethen/PlotCall"
+url: "https://geethen.github.io/PlotCall/demo/"
+license: MIT
+keywords:
+  - remote sensing
+  - land cover
+  - reference data
+  - visual interpretation
+  - accuracy assessment

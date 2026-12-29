@@ -1,0 +1,35 @@
+
+24 rows, 12 distinct points, 12 with a usable call
+  uninterpretable      1  (4.2%)
+
+seconds per point: median 54, p90 63
+  24 returned calls represent ~0.4 interpreter-hours at the median
+
+by expert:
+  ann                     12  (Ann (simulated))
+  ben                     12  (Ben (simulated))
+
+by batch:
+  w001            12 points,    5 with a change call
+
+transitions:
+  Nature -> Built-up             8  <- change
+  Nature -> Nature               5
+  Cropland -> Cropland           5
+  Built-up -> Built-up           4
+  Cropland -> Built-up           1  <- change
+
+observed change transitions per point, by channel:
+transition   points_attempted  Cropland -> Built-up  Nature -> Built-up
+channel                                                                
+random                      6                   0.0              0.1667
+uncertainty                 6                0.0833                 0.5
+
+relative yield for Nature -> Built-up:
+  uncertainty      3.00x the 'random' control
+
+inter-rater agreement: 12 points read twice or more, 75.0% agreed
+  disagreements:
+    w04          Cropland -> Cropland | Nature -> Nature
+    w08          Cropland -> Built-up | Nature -> Built-up
+    w09          (not interpretable) | Nature -> Built-up
