@@ -1,0 +1,10 @@
+/* The colours of icon.svg. */
+:root {
+  --md-primary-fg-color: #14212b;
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: #1c7f4d;
+}
+[data-md-color-scheme="default"] { --md-typeset-a-color: #1c7f4d; }
+[data-md-color-scheme="slate"] { --md-typeset-a-color: #5fd394; --md-accent-fg-color: #5fd394; }
+.md-typeset .md-button--primary { background: #1c7f4d; border-color: #1c7f4d; color: #fff; }
+.md-typeset table:not([class]) code { white-space: nowrap; }

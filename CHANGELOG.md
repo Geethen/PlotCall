@@ -15,6 +15,7 @@ No version has been released yet, so earlier changes are grouped by date.
 
 ### Added
 
+- **A documentation site** at <https://geethen.github.io/PlotCall/docs/>. New pages: how to label, how to run a campaign, what each exported column means, and the commands and Python functions.
 - **A worked example.** Twelve points and two simulated readers, with the report they should give and how each number is worked out. It needs no account.
 - **Rules for coding agents** in `AGENTS.md`, and `tools/check.py`, which makes every check that runs on a pull request.
 - **`CITATION.cff`** and **`THIRD_PARTY_LICENSES.md`.**

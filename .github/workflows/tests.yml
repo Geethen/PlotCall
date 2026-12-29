@@ -106,6 +106,19 @@ jobs:
       - run: pip install -e . --group dev
       - run: python tools/check.py
 
+  # Broken links and missing pages fail the build.
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e . --group docs
+      - run: mkdocs build --site-dir "$RUNNER_TEMP/site"
+
   # What `pip install` gives, in an empty folder.
   package:
     runs-on: ubuntu-latest

@@ -25,6 +25,7 @@ Report what the command printed, including skipped tests. A skipped test has che
 | Storage | `src/plotcall/server.py`, `app/apps_script/Code.gs` | `test_local_server.py`, `test_apps_script.py` |
 | Reports | `src/plotcall/label_rounds.py` | `test_label_rounds.py`, `test_worked_example.py` |
 | Evidence | `src/plotcall/build_batch_*.py`, `app/js/chips.js`, `app/js/filmstrip.js`, `app/js/wayback.js` | `test_chip_ramp.py`, `test_wayback_*.py` |
+| Documentation | `docs/`, `mkdocs.yml`, `tools/docs_hooks.py` | `test_docs.py`; `uv run --group docs mkdocs build --site-dir /tmp/site` |
 | Map mode | `mapper/` (source), `app/map/` (built, never edited by hand) | `test_map_mode.py` |
 
 The files in `app/js/` are classic scripts that share one global scope. The first lines of each say what it is for, and `app/label_app.html` sets the order.

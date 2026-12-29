@@ -47,11 +47,13 @@ Changelog = "https://github.com/Geethen/PlotCall/blob/main/CHANGELOG.md"
 # rasterio and scikit-learn run the retraining code printed in the guides.
 dev = ["pytest>=8.0", "playwright>=1.40", "pillow>=10.0", "rasterio>=1.3", "scikit-learn>=1.4"]
 
+docs = ["mkdocs-material>=9.8,<10", "mkdocstrings-python>=2.0,<3"]
+
 # The website travels inside the package. Batches do not: they are somebody's
 # sample, and a build from a working folder must not publish them.
 [tool.hatch.build.targets.wheel]
 only-include = ["src/plotcall", "app", "examples", "demo"]
-exclude = ["app/batches", "app/apps_script/.clasp.json"]
+exclude = ["app/batches", "app/docs", "app/apps_script/.clasp.json"]
 
 [tool.hatch.build.targets.wheel.sources]
 "src/plotcall" = "plotcall"
@@ -60,7 +62,7 @@ exclude = ["app/batches", "app/apps_script/.clasp.json"]
 "demo" = "plotcall/_demo"
 
 [tool.hatch.build.targets.sdist]
-exclude = ["app/batches", "docs/screenshots", "docs/roadmap", "data", "paper", "mapper/node_modules"]
+exclude = ["app/batches", "app/docs", "docs/screenshots", "docs/roadmap", "data", "paper", "mapper/node_modules"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

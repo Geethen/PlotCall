@@ -1,0 +1,91 @@
+# The documentation site: https://geethen.github.io/PlotCall/docs/
+#   uv run --group docs mkdocs serve
+# Material for MkDocs is maintained until 5 May 2027. Its successor, Zensical, reads
+# this file but not yet `hooks`; when it does, replace `mkdocs` with `zensical`.
+site_name: PlotCall
+site_url: https://geethen.github.io/PlotCall/docs/
+site_description: Blind, pixel-exact labelling of land cover in the browser
+repo_url: https://github.com/Geethen/PlotCall
+repo_name: Geethen/PlotCall
+edit_uri: edit/main/docs/
+docs_dir: docs
+exclude_docs: |
+  roadmap/
+validation:
+  links: { not_found: warn, anchors: warn, unrecognized_links: warn, absolute_links: warn }
+  nav: { omitted_files: warn }
+strict: true
+hooks: [tools/docs_hooks.py]
+
+theme:
+  name: material
+  logo: icon.svg
+  favicon: icon.svg
+  # No fonts or scripts from other sites. The star count is asked from GitHub.
+  font: false
+  features: [navigation.tabs, navigation.top, navigation.indexes, content.code.copy, search.highlight, content.action.edit]
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle: { icon: material/weather-night, name: Dark }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle: { icon: material/weather-sunny, name: Light }
+extra_css: [site.css]
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            show_root_heading: true
+            show_root_full_path: false
+            heading_level: 3
+            show_source: false
+            separate_signature: true
+            show_signature_annotations: true
+            docstring_style: google
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Label points: guides/label-points.md
+  - Guides:
+      - guides/README.md
+      - Get started:
+          - guides/run-locally.md
+          - guides/worked-example.md
+      - Set up a campaign:
+          - configuration.md
+          - guides/prepare-points.md
+          - guides/run-a-campaign.md
+          - guides/improve-a-map.md
+      - Put it online:
+          - guides/google-sheet-backend.md
+          - guides/publish-github-pages.md
+          - guides/secrets-and-public-values.md
+      - Earth Engine:
+          - guides/gee-service-account.md
+          - guides/earth-engine-for-baking.md
+  - Method: method.md
+  - Reference:
+      - reference/label-columns.md
+      - reference/commands.md
+      - reference/python.md
+  - Project:
+      - changelog.md
+      - contributing.md

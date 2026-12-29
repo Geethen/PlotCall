@@ -151,6 +151,10 @@ To use one locally, put it in `app/layers/` and write `url: layers/map_web.tif`.
 | `earth_engine.project`, `client_id`, `token_url` | See [the service-account guide](guides/gee-service-account.md) |
 | `map.point_zoom` | Zoom at each point, 1 to 22 |
 
+With `auth: oauth`, each reader signs in with a Google account that has Earth Engine access. Set `project`, and put an OAuth **Web application** client ID in `client_id`. In the Google Cloud Console, list the exact address of your site as an authorised origin.
+
+With `auth: off`, evidence prepared in advance is still shown. Labelling and export never need Earth Engine.
+
 `app/config.js` still works, and a value set there wins over `plotcall.yaml`. It is meant for the `LABEL_APP_CONFIG_JS` secret. Otherwise leave it empty.
 
 ## Changing a campaign that already has labels
