@@ -313,7 +313,7 @@ def write_batches(frame: pd.DataFrame, *, campaign: str, channel: str | None,
                   feedback: str = "immediate", stage: str | None = None,
                   experts: list[str] | None = None,
                   double_frac: float = DEFAULT_DOUBLE_FRAC,
-                  evidence: bool = False) -> list[dict]:
+                  evidence: bool = False, wayback: bool = False) -> list[dict]:
     outdir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     manifest = []
@@ -343,6 +343,10 @@ def write_batches(frame: pd.DataFrame, *, campaign: str, channel: str | None,
             print(f"  {batch_id}: baking evidence")
             add_evidence(payload, label_years=configured_years(campaign))
             print(size_note(payload))
+        if wayback:
+            from build_batch_wayback import add_wayback
+            print(f"  {batch_id}: looking up Wayback capture dates")
+            add_wayback(payload)
         path = outdir / f"{batch_id}.json"
         path.write_text(json.dumps(payload, indent=1))
         assigned = assignment_counts(points)
@@ -440,6 +444,11 @@ def main() -> None:
                         help="bake the point values and the annual timeline "
                              "into every point (src/build_batch_evidence.py). "
                              "Needs Earth Engine; the app never does.")
+    parser.add_argument("--wayback", action="store_true",
+                        help="look up the Esri Wayback capture dates of each "
+                             "interpreter's first three points now "
+                             "(src/build_batch_wayback.py). Can take minutes; "
+                             "needs no account")
     parser.add_argument("--outdir", type=Path, default=BATCH_DIR)
     parser.add_argument("--replace-manifest", action="store_true",
                         help="drop batches from earlier runs from index.json")
@@ -505,7 +514,7 @@ def main() -> None:
                             calibration=args.calibration,
                             feedback=feedback, stage=stage, experts=experts,
                             double_frac=args.double_frac,
-                            evidence=args.evidence)
+                            evidence=args.evidence, wayback=args.wayback)
     write_manifest(entries, args.outdir, merge=not args.replace_manifest)
 
     if not args.evidence:

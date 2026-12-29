@@ -175,6 +175,10 @@ def server():
             parts = urllib.parse.urlparse(self.path)
             if parts.path == "/batch.json":
                 return self._json(BATCH)
+            if parts.path == "/manifest.json":
+                return self._json({"batches": [
+                    {"batch_id": BATCH["batch_id"], "file": "batch.json",
+                     "assigned": {"e1": len(BATCH["points"])}}]})
             if parts.path == "/cal.json":
                 return self._json(CAL_BATCH)
             if parts.path == "/calq.json":
@@ -237,9 +241,9 @@ def server():
                                        "error": "no service account configured"})
                 return self._json(dict({"ok": True, "configured": True},
                                        **sheet.ee))
-            return self._json({"ok": True, "service": "mock",
-                               "key": ["campaign", "batch_id", "point_id",
-                                       "expert_id"]})
+            ping = {"ok": True, "service": "mock",
+                    "key": ["campaign", "batch_id", "point_id", "expert_id"]}
+            return self._json(ping)
 
         def do_POST(self):
             if not self.path.startswith("/mock"):
@@ -311,7 +315,6 @@ CAL_BATCH = {
 #: The qualification stage: same points, answers withheld until the set is done.
 CALQ_BATCH = {**CAL_BATCH, "batch_id": "calq001", "feedback": "end",
               "stage": "qualify"}
-
 
 EMPTY_CONFIG = "window.LABEL_APP_CONFIG = {};"
 
@@ -1168,6 +1171,53 @@ def test_a_batch_filename_with_a_quote_in_it_survives(browser, server):
         ctx.close()
 
 
+def test_batches_say_who_they_are_for_by_name(browser, server):
+    """The dropdown and the picker used to print `e1, e2` (or nothing). A
+    labeller needs the NAMES of whoever a batch is for."""
+    base, _ = server
+    page, ctx = open_app(browser, base, who="e1")
+    try:
+        page.evaluate("""S.manifest = [
+          {batch_id: "both", file: "both.json", n: 10, assigned: {e1: 10, e2: 10}},
+          {batch_id: "theirs", file: "theirs.json", n: 7, assigned: {e2: 7},
+           assigned_to: "e2"}]""")
+        page.evaluate("showBatchPicker('probe')")
+        page.wait_for_timeout(200)
+        rows = page.evaluate(
+            "[...document.querySelectorAll('#loading [data-act=\"batch\"]')]"
+            ".map(b => b.textContent)")
+        assert rows[0].startswith("both") and "for you (with expert two)" in rows[0]
+        assert "for expert two" in rows[1]
+        assert not any(i in r for r in rows for i in ("e1", "e2"))
+        opts = page.evaluate("S.manifest.map(batchWho).map(w => w.names)")
+        assert opts == ["expert one & expert two", "expert two"]
+    finally:
+        ctx.close()
+
+
+def test_the_batch_dropdown_names_labellers_not_ids(browser, server):
+    base, _ = server
+    ctx = browser.new_context(bypass_csp=True)
+    stub_config(ctx, FIXTURE_CONFIG)
+    ctx.add_init_script(
+        "try { localStorage.setItem('recover-labels:seen-intro','1'); } catch (e) {}")
+    ctx.route(base + "/manifest.json", lambda r: r.fulfill(
+        content_type="application/json",
+        body='{"batches": [{"batch_id": "aud1", "file": "batch.json", "n": 20,'
+             ' "assigned": {"e1": 10, "e2": 10}}]}'))
+    page = ctx.new_page()
+    page.goto(f"{base}/label_app.html?sheetUrl=/mock&campaign=test-campaign"
+              f"&expert=e2&manifest=/manifest.json", wait_until="load")
+    try:
+        page.wait_for_function("typeof S !== 'undefined' && S.points.length > 0",
+                               timeout=30000)
+        txt = page.evaluate("$('batch-select').options[0].textContent")
+        assert "10 for you (with expert one)" in txt
+        assert "e1" not in txt and "e2" not in txt
+    finally:
+        ctx.close()
+
+
 # ---------------------------------------------------------------------------
 # what is pinned with the call, and what scrolls with the evidence
 # ---------------------------------------------------------------------------
@@ -1528,6 +1578,57 @@ def test_the_map_info_control_sits_clear_of_the_labelling_panel(browser, server)
         assert position["infoLeft"] >= 0, position
         assert position["infoRight"] <= position["panelLeft"] - 4, position
         assert position["infoBottom"] <= position["viewportHeight"], position
+    finally:
+        ctx.close()
+
+
+def test_the_layer_legend_is_its_own_box_left_of_the_controls(browser, server):
+    """The legend used to live inside the Map controls card.
+
+    It is now a sibling of `#ctrl-right`, to its left, bottom-aligned with it
+    (also when the stack is collapsed), hidden while no layer is on, and the
+    close button hides it without touching the layer.
+    """
+    base, _ = server
+    page, ctx = open_app(browser, base, who="kim")
+    try:
+        page.set_viewport_size({"width": 1600, "height": 900})
+        page.wait_for_timeout(300)
+        assert page.evaluate(
+            "!document.getElementById('ctrl-right').contains("
+            "document.getElementById('ee-legend-box'))")
+        assert page.evaluate(
+            "getComputedStyle(document.getElementById('ee-legend-box')).display") == "none"
+        show = """() => {
+          eeActive.key = Object.keys(EE_LAYERS)[0]; renderEELegend();
+        }"""
+        geom = """() => {
+          const b = document.getElementById('ee-legend-box').getBoundingClientRect();
+          const c = document.getElementById('ctrl-right').getBoundingClientRect();
+          const p = document.getElementById('panel').getBoundingClientRect();
+          return {boxRight: b.right, ctrlLeft: c.left, boxBottom: b.bottom,
+                  ctrlBottom: c.bottom, boxLeft: b.left, panelLeft: p.left,
+                  w: b.width};
+        }"""
+        page.evaluate(show)
+        page.wait_for_timeout(200)
+        g = page.evaluate(geom)
+        assert g["w"] > 0 and g["boxLeft"] >= 0, g
+        assert g["boxRight"] <= g["ctrlLeft"] - 8, g
+        assert abs(g["boxBottom"] - g["ctrlBottom"]) <= 2, g
+        page.click("#btn-cards")
+        page.wait_for_timeout(300)
+        g = page.evaluate(geom)
+        assert abs(g["boxBottom"] - g["ctrlBottom"]) <= 2, g
+        # close hides the box, not the layer
+        page.click("#ee-legend-close")
+        assert page.evaluate(
+            "getComputedStyle(document.getElementById('ee-legend-box')).display") == "none"
+        assert page.evaluate("!!eeActive.key")
+        # no layer, no box
+        page.evaluate("eeActive.key = null; renderEELegend();")
+        assert page.evaluate(
+            "getComputedStyle(document.getElementById('ee-legend-box')).display") == "none"
     finally:
         ctx.close()
 
@@ -3646,6 +3747,43 @@ def test_a_link_opens_the_point_and_the_view_it_names(browser, server):
         ctx.close()
 
 
+def test_a_manifest_opened_batch_is_named_in_the_link(browser, server):
+    """Most labellers open their batch from the manifest, not from `?batch=`.
+    The link they copy must still name it, or the reader who opens it gets
+    their own entry batch and a point it does not carry."""
+    base, _ = server
+    ctx = browser.new_context(bypass_csp=True)
+    stub_config(ctx, FIXTURE_CONFIG)
+    ctx.add_init_script(
+        "try { localStorage.setItem('recover-labels:seen-intro','1'); } catch (e) {}")
+    page = ctx.new_page()
+    page.goto(f"{base}/label_app.html?sheetUrl=/mock&campaign=test-campaign"
+              f"&expert=e1&manifest=/manifest.json", wait_until="load")
+    try:
+        page.wait_for_function("typeof S !== 'undefined' && S.points.length > 0",
+                               timeout=30000)
+        page.evaluate("hideLoading(); goTo(S.points.findIndex(p => p.id === 't004'))")
+        url = page.evaluate("location.search")
+        assert "batch=batch.json" in url and "point=t004" in url
+        # expert is never added to the link: that identity is the reader's own
+        assert "expert=" not in url and "expert_id=" not in url
+        # the link is the whole handover: a fresh browser lands on the point
+        other = browser.new_context(bypass_csp=True)
+        try:
+            stub_config(other, FIXTURE_CONFIG)
+            p2 = other.new_page()
+            p2.goto(f"{base}/label_app.html{url}", wait_until="load")
+            p2.wait_for_function("typeof S !== 'undefined' && S.points.length > 0",
+                                 timeout=30000)
+            assert p2.evaluate("S.batch.batch_id") == BATCH["batch_id"]
+            assert p2.evaluate("S.points[S.i].id") == "t004"
+            assert p2.evaluate("Expert.id()") != "e1"
+        finally:
+            other.close()
+    finally:
+        ctx.close()
+
+
 def test_the_link_follows_the_interpreter(browser, server):
     """Stepping to a point rewrites the URL, so the link to send is always the
     one in the address bar."""
@@ -3789,5 +3927,500 @@ def test_the_toggle_round_trips_and_survives_a_reload(browser, server):
         assert page.locator("html").get_attribute("data-theme") is None
         assert page.evaluate(
             "localStorage.getItem('recover-labels:theme')") == "light"
+    finally:
+        ctx.close()
+
+
+# ---------------------------------------------------------------------------
+# One imagery source at a time
+#
+# Three controls in three separate cards put imagery on the map -- the basemap
+# picker, the Esri Wayback switch, and the Earth Engine layer buttons -- and
+# they stack in a fixed z-order: basemaps, then Wayback at `ANCHOR_IMAGERY`,
+# then the Earth Engine raster at `ANCHOR_OVERLAY`. They were independent, so
+# turning one on silently buried another. Picking `Sentinel-2 cloudless 2018`
+# while the archive was on changed NOTHING on screen, because Wayback is opaque
+# and sits above every basemap -- the picker that puts the model's own sensor up
+# looked broken. And turning the archive on under a 70%-opaque global class
+# raster gave a wash of Dynamic World colours instead of the sub-metre survey.
+#
+# Neither said anything, which is the chip fallbacks and the stale
+# sprites one panel over: the control reports success, the map shows something
+# else, and the interpreter concludes the app is broken.
+# ---------------------------------------------------------------------------
+def _open_card(page, body_id):
+    """Expand one of the control cards.
+
+    `CARDS_OPEN_BY_DEFAULT` holds only the batch and Wayback cards, so the
+    basemap picker and the Earth Engine buttons start folded away -- which is
+    itself part of why the archive covering the basemap went unnoticed.
+    """
+    if page.is_visible(f"#{body_id}"):
+        return
+    page.click(f'[data-toggle="{body_id}"]')
+    page.wait_for_selector(f"#{body_id}", state="visible")
+
+
+#: A two-release Wayback index, served in place of Esri's. The dates are the
+#: campaign's own endpoints, so "did it snap to the endpoints" has an answer
+#: that does not move when Esri publishes a new release.
+FAKE_WAYBACK_CONFIG = {
+    "20180": {"itemTitle": "World Imagery (Wayback 2018-06-27)",
+              "itemURL": "https://example.invalid/tile/20180/"
+                         "{level}/{row}/{col}",
+              "metadataLayerUrl": "https://example.invalid/meta/2018/MapServer"},
+    "20240": {"itemTitle": "World Imagery (Wayback 2024-06-27)",
+              "itemURL": "https://example.invalid/tile/20240/"
+                         "{level}/{row}/{col}",
+              "metadataLayerUrl": "https://example.invalid/meta/2024/MapServer"},
+}
+
+
+def _stub_wayback(ctx):
+    """Serve the archive index ourselves, BEFORE the page loads.
+
+    Seeding `wb.releases` from a test used to look like it worked and was a
+    race: `wb.warm()` fetches the real index at idle, and whichever of the two
+    landed second won. On this machine the network is up, so the real one
+    usually did -- and a test asserting "it snapped to 2018" then read Esri's
+    newest release and passed or failed by timing.
+
+    Routing the request means the app's own `ensureLoaded` builds the release
+    list from this, through the code the deployment uses. The metadata queries
+    that follow go to `example.invalid` and fail, which is correct: a capture
+    date is not what these tests are about, and `_wbFetchMeta` answering null is
+    a state the app must handle anyway.
+    """
+    ctx.route("**/waybackconfig.json",
+              lambda route: route.fulfill(
+                  status=200, content_type="application/json",
+                  body=json.dumps(FAKE_WAYBACK_CONFIG)))
+    # Tiles and metadata for the fake releases: answered, so nothing hangs.
+    ctx.route("https://example.invalid/**",
+              lambda route: route.fulfill(status=200,
+                                          content_type="application/json",
+                                          body="{}"))
+
+
+def _open_with_wayback(browser, base, **kw):
+    """`open_app`, with the archive index stubbed before the first byte."""
+    ctx = browser.new_context(bypass_csp=True, **kw)
+    stub_config(ctx, FIXTURE_CONFIG)
+    _stub_wayback(ctx)
+    ctx.add_init_script(
+        "try { localStorage.setItem('recover-labels:seen-intro','1'); } catch (e) {}")
+    page = ctx.new_page()
+    page.goto(f"{base}/label_app.html?sheetUrl=/mock&batch=/batch.json"
+              f"&campaign=test-campaign&manifest=/absent.json&expert=ida",
+              wait_until="load")
+    page.wait_for_function("typeof S !== 'undefined' && S.points.length > 0",
+                           timeout=30000)
+    page.evaluate("hideLoading()")
+    page.wait_for_function("typeof map !== 'undefined' && map.loaded()",
+                           timeout=30000)
+    return page, ctx
+
+
+def _fake_wayback(page):
+    """Wait for the stubbed index to be in place.
+
+    `_stub_wayback` serves it; this only blocks until `ensureLoaded` has run, so
+    a test can assert on release dates immediately afterwards.
+    """
+    page.evaluate("wb.warm && wb.warm()")
+    page.wait_for_function("wb.loaded && wb.releases.length === 2", timeout=15000)
+
+
+def test_choosing_a_basemap_turns_the_archive_off(browser, server):
+    """The archive is opaque and sits above every basemap, so this control had
+    no visible effect at all while it was on."""
+    base, _ = server
+    page, ctx = _open_with_wayback(browser, base)
+    try:
+        _fake_wayback(page)
+        page.check("#wb-on")
+        page.wait_for_timeout(300)
+        assert page.evaluate("wb.on") is True
+        assert page.evaluate("mapSource") == "wayback"
+
+        _open_card(page, "b-layers")
+        page.select_option("#base-select", "s2c2018")
+        page.wait_for_timeout(300)
+        assert page.evaluate("mapSource") == "base"
+        assert page.evaluate("wb.on") is False
+        assert not page.is_checked("#wb-on")
+        # and the layer the interpreter asked for is the one that is drawn
+        assert page.evaluate(
+            "map.getLayoutProperty('base-s2c2018', 'visibility')") == "visible"
+        assert page.evaluate(
+            "!map.getLayer(WB_LAYER) "
+            "|| map.getLayoutProperty(WB_LAYER, 'visibility')") in (True, "none")
+    finally:
+        ctx.close()
+
+
+def test_the_archive_and_an_earth_engine_layer_are_exclusive(browser, server):
+    """A 70%-opaque global class raster over a 0.5 m aerial survey is not two
+    readings; it is the second one made unreadable.
+
+    Earth Engine is never signed in here, which is the right place to test it
+    from: the exclusivity is a property of the control, not of the tiles.
+    """
+    base, _ = server
+    page, ctx = _open_with_wayback(browser, base)
+    try:
+        _fake_wayback(page)
+        page.evaluate("eeSelectLayer('dw24')")
+        page.wait_for_timeout(200)
+        assert page.evaluate("eeActive.key") == "dw24"
+        assert page.evaluate("mapSource") == "ee"
+
+        # turning the archive on drops the layer
+        page.check("#wb-on")
+        page.wait_for_timeout(300)
+        assert page.evaluate("mapSource") == "wayback"
+        assert page.evaluate("eeActive.key") is None
+        assert page.evaluate(
+            "document.querySelectorAll('[data-ee].on').length") == 0
+
+        # and picking a layer turns the archive back off
+        page.evaluate("eeSelectLayer('dw18')")
+        page.wait_for_timeout(300)
+        assert page.evaluate("mapSource") == "ee"
+        assert page.evaluate("wb.on") is False
+        assert not page.is_checked("#wb-on")
+    finally:
+        ctx.close()
+
+
+def test_turning_the_archive_off_hands_the_map_back(browser, server):
+    base, _ = server
+    page, ctx = _open_with_wayback(browser, base)
+    try:
+        _fake_wayback(page)
+        page.check("#wb-on")
+        page.wait_for_timeout(300)
+        assert page.evaluate("mapSource") == "wayback"
+        page.uncheck("#wb-on")
+        page.wait_for_timeout(300)
+        assert page.evaluate("mapSource") == "base"
+        # clearing the last Earth Engine layer does the same
+        page.evaluate("eeSelectLayer('dw24'); eeSelectLayer('dw24')")
+        page.wait_for_timeout(200)
+        assert page.evaluate("eeActive.key") is None
+        assert page.evaluate("mapSource") == "base"
+    finally:
+        ctx.close()
+
+
+# ---------------------------------------------------------------------------
+# Turning the archive on lands on the two dates the label is about
+# ---------------------------------------------------------------------------
+def test_the_archive_opens_split_at_the_two_endpoints(browser, server):
+    """The label is a 2018 -> 2024 transition and the only way to call one is to
+    see both dates at the same place.
+
+    Turning the archive on used to give ONE release -- whichever `wb.idx` held,
+    which on a fresh session is the newest, serving 2025/2026 imagery against a
+    2018 question -- and the interpreter then had to know to press `Set nearest
+    imagery to 2018 ⇆ 2024`.
+    """
+    base, _ = server
+    page, ctx = _open_with_wayback(browser, base)
+    try:
+        _fake_wayback(page)
+        # the newest release is what `wb.idx` starts on, and it is the wrong one
+        assert page.evaluate("wb.releases[wb.idx].date") == "2024-06-27"
+        page.check("#wb-on")
+        page.wait_for_timeout(800)
+        got = page.evaluate("({cmp: wbCmp.on, checked: "
+                            "document.getElementById('wb-compare').checked, "
+                            "a: wb.releases[wb.idx].date, "
+                            "b: wb.releases[wbCmp.idxB].date})")
+        assert got["cmp"] is True and got["checked"] is True, got
+        assert got["a"] == "2018-06-27", got      # left = the 2018 endpoint
+        assert got["b"] == "2024-06-27", got      # right = the 2024 endpoint
+    finally:
+        ctx.close()
+
+
+# ---------------------------------------------------------------------------
+# The swipe's own date labels, which were behind the furniture
+#
+# `.wb-swipe-label` is appended to `#map`, and `#map` is FULL WIDTH -- the panel
+# is a layer over it, not a second pane. So `right: 10px` put the right-hand
+# date underneath the panel, and `bottom: 34px` put the left-hand one underneath
+# the chip filmstrip. Measured at 1440x900 before the fix: label B spanned
+# x 1233-1430 against a panel starting at x 967, and `elementFromPoint` at the
+# centre of each returned panel content and a chip cell.
+#
+# The right side's date read as simply missing -- which is what it was, and is
+# how it was reported. Geometry, not z-index: the labels belong in the visible
+# map, not on top of the panel.
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("w,h", [(1440, 900), (1280, 800), (1920, 1080)])
+def test_both_swipe_dates_are_actually_visible(browser, server, w, h):
+    base, _ = server
+    page, ctx = _open_with_wayback(browser, base,
+                                   viewport={"width": w, "height": h})
+    try:
+        _fake_wayback(page)
+        page.check("#wb-on")
+        page.wait_for_timeout(900)
+        seen = page.evaluate("""() => {
+          const out = {};
+          for (const side of ['a', 'b']) {
+            const el = document.querySelector('.wb-swipe-label.' + side);
+            if (!el) { out[side] = 'missing'; continue; }
+            const r = el.getBoundingClientRect();
+            // What is actually painted where this label is. `pointer-events:
+            // none` is on these, so `elementFromPoint` would otherwise fall
+            // straight through to the map canvas and this test could never
+            // fail -- it has to be lifted for the hit test and put back.
+            const was = el.style.pointerEvents;
+            el.style.pointerEvents = 'auto';
+            const top = document.elementFromPoint(r.left + r.width / 2,
+                                                  r.top + r.height / 2);
+            el.style.pointerEvents = was;
+            out[side] = {
+              text: el.textContent.trim(),
+              w: Math.round(r.width), h: Math.round(r.height),
+              onScreen: r.left >= 0 && r.top >= 0
+                        && r.right <= window.innerWidth
+                        && r.bottom <= window.innerHeight,
+              // the label itself, or a descendant of it, must be the hit
+              clear: !!top && (top === el || el.contains(top)),
+              over: top ? (top.id || top.className || top.tagName) : null,
+            };
+          }
+          return out; }""")
+        for side in ("a", "b"):
+            s = seen[side]
+            assert s != "missing", side
+            assert s["w"] > 40 and s["h"] > 10, (side, s)
+            assert s["onScreen"], (side, s)
+            assert s["clear"], (
+                f"the {side} swipe date is behind {s['over']!r} -- "
+                f"it is drawn but nobody can read it: {s}")
+        # Nothing the app draws over the map may sit on top of the pair. The
+        # Map controls card is what the OBVIOUS repair collided with: it spans
+        # x 651-951 over almost the map's full height, so while it is open
+        # there is no free space in the right half to put a right-hand label.
+        boxes = page.evaluate(
+            "() => {"
+            "  const r = e => { const b = e.getBoundingClientRect();"
+            "    return [b.left, b.top, b.right, b.bottom]; };"
+            "  const hit = (a, b) => a[0] < b[2] && b[0] < a[2]"
+            "                     && a[1] < b[3] && b[1] < a[3];"
+            "  const row = r(document.getElementById('wb-swipe-labels'));"
+            "  const out = {};"
+            "  for (const id of ['ctrl-right', 'panel', 'ev-film']) {"
+            "    const el = document.getElementById(id);"
+            "    out[id] = el ? hit(row, r(el)) : false;"
+            "  }"
+            "  return out; }")
+        assert not any(boxes.values()), f"the date row collides with {boxes}"
+        # and they say which side is which, and are not the same date
+        assert "◀" in seen["a"]["text"], seen["a"]
+        assert "▶" in seen["b"]["text"], seen["b"]
+        assert seen["a"]["text"] != seen["b"]["text"]
+    finally:
+        ctx.close()
+
+
+def test_the_archive_filters_to_releases_with_imagery_here(browser, server):
+    """Most of the ~196 Wayback releases re-serve older tiles, so an unfiltered
+    list offers ~180 dates that are the same picture -- and the endpoint snap
+    can land on one of them. The filter is on by default, and the snap is run
+    AGAIN inside what it leaves: snapping only once picks from all 196."""
+    base, _ = server
+    page, ctx = _open_with_wayback(browser, base)
+    try:
+        assert page.is_checked("#wb-local"), (
+            "the local-release filter is not on by default")
+        # the order is the point: `applyLocalFilter` decides what `wb.view`
+        # holds and `wbNearestRelease` picks out of `wb.view`
+        src = APP_SRC
+        assert "async function wbSnapToTargets" in src
+        on = src[src.index("if (onBox.checked)"):]
+        on = on[:on.index("} else {")]
+        assert "await wbSnapToTargets()" in on
+        assert on.index("await applyLocalFilter()") > on.index("await wbSnapToTargets()"), (
+            "the filter must run after the first snap -- filtering first makes "
+            "the archive appear to hang on nothing")
+        assert on.count("wbSnapToTargets()") == 2, (
+            "the snap must run again inside the filtered view")
+    finally:
+        ctx.close()
+
+
+# ── batch completed ──────────────────────────────────────────────────────────
+
+def test_a_completed_batch_is_marked_in_the_picker(browser, server):
+    base, _ = server
+    page, ctx = open_app(browser, base, who="e1", batch="/batch.json")
+    try:
+        page.evaluate("""() => {
+          S.manifest = [{batch_id: 'done01', file: 'done01.json', n: 2,
+                         assigned: {e1: 2}},
+                        {batch_id: 'todo01', file: 'todo01.json', n: 2,
+                         assigned: {e1: 2}}];
+          localStorage.setItem(LS.key('done01'), JSON.stringify(
+            {a: {transition: 'Nature -> Nature'}, b: {transition: 'Nature -> Nature'}}));
+          localStorage.setItem(LS.key('todo01'), JSON.stringify(
+            {a: {transition: 'Nature -> Nature'}}));
+          renderBatchSelect();
+          showBatchPicker('');
+        }""")
+        rows = page.locator("#loading button.pick")
+        done_row = rows.filter(has_text="done01").text_content()
+        todo_row = rows.filter(has_text="todo01").text_content()
+        assert "completed" in done_row and "completed" not in todo_row
+        opts = page.eval_on_selector_all("#batch-select option", "o => o.map(x => x.text)")
+        assert any("done01" in o and "completed" in o for o in opts)
+        assert not any("todo01" in o and "completed" in o for o in opts)
+    finally:
+        ctx.close()
+
+
+def test_a_closed_round_shows_completed_for_everyone(browser, server):
+    """Round one is finished whatever this browser holds: a reader who was
+    never assigned it, or one on a new machine, sees it completed, and nobody
+    is routed back into it."""
+    base, _ = server
+    page, ctx = open_app(browser, base, who="e2", batch="/batch.json")
+    try:
+        page.evaluate("""() => {
+          S.manifest = [{batch_id: 'cov001', file: 'cov001.json', n: 75,
+                         assigned: {e1: 75}, completed: true},
+                        {batch_id: 'rar001', file: 'rar001.json', n: 75,
+                         assigned: {e2: 75}, completed: true},
+                        {batch_id: 'aud_reg001', file: 'aud_reg001.json', n: 100,
+                         assigned: {e2: 100}},
+                        {batch_id: 't001', file: 'batch.json', n: 10,
+                         completed: true}];
+          renderBatchSelect();
+          showBatchPicker('');
+        }""")
+        rows = page.locator("#loading button.pick")
+        # not assigned to e2, and nothing in this browser: still completed
+        assert "completed" in rows.filter(has_text="cov001").text_content()
+        assert "completed" in rows.filter(has_text="rar001").text_content()
+        assert "completed" not in rows.filter(has_text="aud_reg001").text_content()
+        opts = page.eval_on_selector_all("#batch-select option", "o => o.map(x => x.text)")
+        assert any("cov001" in o and "completed" in o for o in opts)
+        # routing skips the closed batch that IS assigned to e2
+        assert page.evaluate("pickEntryBatch().batch_id") == "aud_reg001"
+        # and the open batch, closed in the manifest, says so in the header
+        page.evaluate("hideLoading(); updateProgress()")
+        assert page.text_content("#pill-progress").strip() == "✓ Batch completed"
+    finally:
+        ctx.close()
+
+
+# ---------------------------------------------------------------------------
+# Wayback capture dates: the bake, and a failure that is not cached (2026-11-18)
+# ---------------------------------------------------------------------------
+def _wayback_batch(baked: bool) -> dict:
+    """BATCH, with every point carrying a build_batch_wayback.py bake for the
+    two fake releases when `baked`."""
+    b = json.loads(json.dumps(BATCH))
+    b["batch_id"] = "wb001"
+    if baked:
+        for p in b["points"]:
+            p["wayback"] = {
+                "v": "wbm1", "z": 15,
+                "meta": {"20180": {"date": "2017-03-01", "precision": "day",
+                                   "band": 8, "provider": "Maxar", "res": 0.5},
+                         "20240": {"date": "2023-05-05", "precision": "day",
+                                   "band": 8, "provider": "Maxar", "res": 0.3}},
+                "local": [20240, 20180], "local_z": 15, "local_hops": 14}
+    return b
+
+
+def _open_wayback_batch(browser, base, batch, meta_handler):
+    ctx = browser.new_context(bypass_csp=True)
+    stub_config(ctx, FIXTURE_CONFIG)
+    ctx.route("**/waybackconfig.json",
+              lambda route: route.fulfill(
+                  status=200, content_type="application/json",
+                  body=json.dumps(FAKE_WAYBACK_CONFIG)))
+    ctx.route("https://example.invalid/meta/**", meta_handler)
+    ctx.route("https://example.invalid/tile*/**",
+              lambda route: route.fulfill(status=200,
+                                          content_type="application/json",
+                                          body="{}"))
+    ctx.route("**/wbbatch.json", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(batch)))
+    ctx.add_init_script(
+        "try { localStorage.setItem('recover-labels:seen-intro','1'); } catch (e) {}")
+    page = ctx.new_page()
+    page.goto(f"{base}/label_app.html?sheetUrl=/mock&batch=/wbbatch.json"
+              f"&campaign=test-campaign&manifest=/absent.json&expert=ida",
+              wait_until="load")
+    page.wait_for_function("typeof S !== 'undefined' && S.points.length > 0",
+                           timeout=30000)
+    page.evaluate("hideLoading()")
+    page.wait_for_function("typeof map !== 'undefined' && map.loaded()",
+                           timeout=30000)
+    _fake_wayback(page)
+    return page, ctx
+
+
+def test_a_baked_point_shows_its_capture_dates_without_asking_esri(browser, server):
+    base, _ = server
+    asked = []
+
+    def meta(route):
+        asked.append(route.request.url)
+        route.fulfill(status=200, content_type="application/json", body="{}")
+    page, ctx = _open_wayback_batch(browser, base, _wayback_batch(True), meta)
+    try:
+        page.check("#wb-on")
+        page.wait_for_function(
+            "document.getElementById('wb-meta').textContent.includes('2023-05-05')",
+            timeout=10000)
+        text = page.inner_text("#wb-meta")
+        assert "2017-03-01" in text and "2023-05-05" in text, text
+        # the next point is baked too: stepping on asks Esri for nothing either
+        page.evaluate("goTo(S.i + 1)")
+        page.wait_for_timeout(500)
+        assert "2023-05-05" in page.inner_text("#wb-meta")
+        assert asked == [], asked
+    finally:
+        ctx.close()
+
+
+def test_a_failed_lookup_says_so_and_retries(browser, server):
+    """Esri failing is "lookup failed" with a Retry -- never "no imagery
+    metadata here", which is a claim about the point -- and the failure is not
+    cached, so Retry asks again and gets the date."""
+    base, _ = server
+    state = {"fail": True}
+
+    def meta(route):
+        if state["fail"]:
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"error": {"code": 500,
+                                                     "message": "boom"}}))
+        else:
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"features": [{"attributes": {
+                              "SRC_DATE": 20170301, "NICE_DESC": "Maxar",
+                              "SRC_RES": 0.5}}]}))
+    page, ctx = _open_wayback_batch(browser, base, _wayback_batch(False), meta)
+    try:
+        page.check("#wb-on")
+        page.wait_for_function(
+            "document.getElementById('wb-meta').textContent.includes('lookup failed')",
+            timeout=20000)
+        text = page.inner_text("#wb-meta")
+        assert "no imagery metadata here" not in text, text
+        assert page.locator("#wb-meta-retry").count() == 1
+        state["fail"] = False
+        page.click("#wb-meta-retry")
+        page.wait_for_function(
+            "document.getElementById('wb-meta').textContent.includes('2017-03-01')",
+            timeout=20000)
     finally:
         ctx.close()

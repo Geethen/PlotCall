@@ -149,6 +149,10 @@ python src/build_label_batches.py \
 
 Reference labels should be produced by a documented process. They are not made correct merely by being placed in a calibration file.
 
+## Close a batch
+
+A batch is marked completed for a reader when all their samples are labelled. To close it for everyone, add `"completed": true` to its entry in `batches/index.json`. Nobody is sent back to a closed batch, but it can still be opened.
+
 ## Bake evidence
 
 Install the optional dependencies and authenticate the build environment:
@@ -169,6 +173,14 @@ python src/build_batch_dense.py --batch app/batches/b001.json
 - `build_batch_evidence.py` adds compact summary values and annual context.
 - `build_batch_chips.py` creates static Sentinel-2 filmstrips.
 - `build_batch_dense.py` creates dense index-series sidecars.
+
+Archive capture dates need no account and none of the above:
+
+```bash
+python src/build_batch_wayback.py --batch app/batches/b001.json
+```
+
+This stores the Esri Wayback capture dates of each reader's first three samples in the batch, because Esri can take up to a minute to answer for older releases. The app looks up the following samples in the background. The label dates and map zoom are read from `plotcall.yaml`; run it again with `--force` after changing them. `build_label_batches.py --wayback` does the same while building.
 
 Use `--dry-run` on the chip and dense builders to inspect planned work. Rebuilding may change derived evidence when upstream collections or processing code change. Record the builder version, source assets, dates and parameters with the interpretation round.
 

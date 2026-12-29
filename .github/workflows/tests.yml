@@ -13,6 +13,7 @@ on:
       - 'src/build_batch_chips.py'
       - 'src/build_batch_dense.py'
       - 'src/build_batch_evidence.py'
+      - 'src/build_batch_wayback.py'
       - 'tests/test_label_app.py'
       - 'tests/test_label_cell.py'
       - 'tests/test_label_rounds.py'
@@ -24,6 +25,7 @@ on:
       - 'tests/test_configured_app.py'
       - 'tests/test_map_mode.py'
       - 'tests/test_guide_code.py'
+      - 'tests/test_wayback_*.py'
       - 'docs/guides/improve-a-map.md'
       - 'mapper/**'
       - 'plotcall.py'
@@ -38,6 +40,7 @@ on:
       - 'src/build_batch_chips.py'
       - 'src/build_batch_dense.py'
       - 'src/build_batch_evidence.py'
+      - 'src/build_batch_wayback.py'
       - 'tests/test_label_app.py'
       - 'tests/test_label_cell.py'
       - 'tests/test_label_rounds.py'
@@ -49,6 +52,7 @@ on:
       - 'tests/test_configured_app.py'
       - 'tests/test_map_mode.py'
       - 'tests/test_guide_code.py'
+      - 'tests/test_wayback_*.py'
       - 'docs/guides/improve-a-map.md'
       - 'mapper/**'
       - 'plotcall.py'
@@ -165,7 +169,8 @@ jobs:
                  tests/test_label_batches.py tests/test_settings.py \
                  tests/test_local_server.py tests/test_apps_script.py \
                  tests/test_configured_app.py tests/test_map_mode.py \
-                 tests/test_guide_code.py -q --tb=short | tee result.txt
+                 tests/test_guide_code.py tests/test_wayback_meta.py \
+                 tests/test_wayback_bake.py -q --tb=short | tee result.txt
           if grep -qE '^[0-9]+ skipped' result.txt; then
             echo "::error::every test skipped -- chromium or node did not install"
             exit 1

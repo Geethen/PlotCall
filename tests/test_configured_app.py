@@ -517,3 +517,23 @@ def test_the_model_result_waits_for_the_label(site):
     page.evaluate("S.labels[S.points[0].id] = {point_id: S.points[0].id}; goTo(0)")
     assert page.is_visible("#model-hint")
     assert "0.900" in page.text_content("#model-hint-body")
+
+
+def test_a_batch_for_everyone_says_so_and_can_be_completed(site):
+    page = start(site)
+    page.evaluate("showBatchPicker('')")
+    row = page.locator("#loading button.pick").first
+    assert "for everyone" in row.text_content() and "completed" not in row.text_content()
+    page.evaluate("S.manifest[0].completed = true; renderBatchSelect(); showBatchPicker('')")
+    assert "completed" in page.locator("#loading button.pick").first.text_content()
+    assert "completed" in page.evaluate("$('batch-select').options[0].textContent")
+    assert page.problems == []
+
+
+def test_an_own_layers_legend_opens_in_its_box(site):
+    page = start(site)
+    page.evaluate("eeActive.key = Object.keys(EE_LAYERS)[0]; renderEELegend()")
+    assert page.is_visible("#ee-legend-box")
+    assert page.text_content("#ee-legend-title") == "My tiles"
+    page.evaluate("$('ee-legend-close').click()")
+    assert not page.is_visible("#ee-legend-box")

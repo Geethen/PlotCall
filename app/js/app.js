@@ -506,6 +506,33 @@ function applyClassColours() {
   style.textContent = css;
   document.head.appendChild(style);
 }
+/** Roster ids -> display names ("e1" -> "Interpreter 1"); an id not on the roster shows
+ *  as itself. */
+function expertNames(ids) {
+  return (ids || []).map(i => {
+    const r = ROSTER.find(e => e.id === String(i));
+    return r ? r.name : String(i);
+  });
+}
+function joinNames(names) {
+  return names.length > 2 ? names.slice(0, -1).join(', ') + ' & ' + names[names.length - 1]
+                          : names.join(' & ');
+}
+/** Who a manifest batch is for. `ids` comes from `assigned` (keys) or the older
+ *  `assigned_to` string ("e1, e2"); `mine` is this expert's count. A batch that
+ *  names nobody is for everybody: that is what the setup page makes unless told
+ *  to share the points out. */
+function batchWho(b, me = Expert.id()) {
+  const a = b.assigned || {};
+  const everyone = !Object.keys(a).length && !b.assigned_to;
+  let ids = Object.keys(a).filter(k => a[k] > 0);
+  if (!ids.length && b.assigned_to)
+    ids = String(b.assigned_to).split(/[,|&]/).map(x => x.trim()).filter(Boolean);
+  const isMine = everyone || ids.includes(me);
+  return { ids, everyone, isMine, mine: isMine ? (a[me] || b.n || 0) : 0,
+           names: joinNames(expertNames(ids)),
+           others: joinNames(expertNames(ids.filter(i => i !== me))) };
+}
 // `#loading` is two different things wearing one overlay: five dismissible
 // dialogs (batch complete, deferred points, the sync read-out, the help brief)
 // and two GATES that must not be dismissed -- the first-run brief and the
@@ -874,6 +901,11 @@ function normalisePoints(raw, batchId) {
       // This object is an ALLOW-LIST: a key not named here is dropped without
       // a word.
       cell: props.cell || null,
+      // Esri Wayback capture dates, baked by build_batch_wayback.py for each
+      // expert's first few points (`wbSeedBaked`). Absent elsewhere, which is
+      // the live path.
+      wayback: (props.wayback && typeof props.wayback === 'object')
+        ? props.wayback : null,
       // Calibration only. Pulled out explicitly so it can never fall through
       // into `meta`, which is rendered next to the buttons.
       reference: props.reference || null,
@@ -892,7 +924,7 @@ function numOr(value, fallback) {
 const KNOWN = new Set(['id','point_id','plot_id','cell_id','lon','lat','longitude',
   'latitude','x','y','channel','rank','score','cell_km','prior','conformal_set',
   'reference','meta','geometry','type','primary_expert','required_readers',
-  'evidence','cell']);
+  'evidence','cell','wayback']);
 function stripKnown(props) {
   const out = {};
   for (const k of Object.keys(props)) if (!KNOWN.has(k)) out[k] = props[k];
@@ -993,15 +1025,28 @@ async function loadManifest() {
   // "12 for you" rather than "100 points": the number an expert acts on is the
   // number assigned to them, and the manifest carries it per expert so this
   // needs no batch file downloaded.
-  const me = Expert.id();
+  renderBatchSelect();
+}
+
+/** The dropdown's options. A function, not inline in loadManifest, because a
+ *  batch finished in this session must gain its "completed" mark without a
+ *  manifest reload. Keeps whatever is selected. */
+function renderBatchSelect() {
+  const sel = $('batch-select');
+  if (!S.manifest.length) return;
+  const keep = sel.value;
   sel.innerHTML = S.manifest.map(b => {
-    const mine = (b.assigned && b.assigned[me]) || 0;
-    const who = mine ? ' — ' + mine + ' for you'
-              : (b.assigned_to ? ' — ' + b.assigned_to : '');
-    const n = b.n ? ' (' + b.n + ')' : '';
+    const w = batchWho(b);
+    const num = w.mine || b.n || '';
+    const who = w.isMine && !w.everyone
+      ? ' · ' + num + ' for you' + (w.others ? ' (with ' + w.others + ')' : '')
+      : (num ? ' · ' + num : '') + (w.names ? ' · ' + w.names : '');
+    const done = batchClosed(b) || (w.isMine && batchIsDone(b))
+      ? ' · \u2713 completed' : '';
     return '<option value="' + esc(b.file) + '">' + esc(b.batch_id || b.file)
-         + n + esc(who) + '</option>';
+         + esc(who + done) + '</option>';
   }).join('');
+  if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
 }
 
 async function loadBatchFromUrl(url) {
@@ -1028,6 +1073,10 @@ function adoptBatch(batch) {
     ? orderedForExpert(batch.points, batch.batch_id)
     : batch.points.slice();
   snapChipWidthToBake();
+  // Capture dates baked into the batch go straight into the live caches, and
+  // the look-ahead from any previous batch is dropped.
+  wbPrefetchReset();
+  wbSeedBaked(batch.points);
   S.labels = LS.load(batch.batch_id);
   S.drafts = LS.loadDrafts(batch.batch_id);
   S.others = {};
@@ -1993,9 +2042,15 @@ function nextBatchEntry() {
 // the same imagery, under the same stretch — which is the difference between
 // "we disagree about that point" and "we disagree about the legend".
 //
-// Everything else in the query string is left exactly as it was: `batch`,
-// `campaign` and the Earth Engine settings are read at boot and a rewrite that
-// dropped them would break the link the interpreter was sent. `expert` is
+// `batch` is written too. It used to be carried only if the interpreter had
+// ARRIVED with one, and most arrive through the manifest -- so the link they
+// sent named a point and no batch, and the reader who opened it got their own
+// entry batch and a point it does not carry. A dropped file has no address, so
+// the link then names none (the drop handler clears `S.batchUrl` for this).
+//
+// Everything else in the query string is left exactly as it was: `campaign`
+// and the Earth Engine settings are read at boot and a rewrite that dropped
+// them would break the link the interpreter was sent. `expert` is
 // deliberately NOT written: the annotation key is `(campaign, batch_id,
 // point_id, expert_id)`, and an id that arrives from a pasted URL is an id
 // somebody else chose.
@@ -2004,10 +2059,35 @@ function syncDeepLink() {
   const q = new URLSearchParams(location.search);
   const p = S.points[S.i];
   if (p) q.set('point', p.id); else q.delete('point');
+  q.delete('expert');
+  q.delete('expert_id');
+  const src = deepLinkBatch();
+  if (src) q.set('batch', src); else if (S.batch) q.delete('batch');
   q.set('scheme', chipVis.combo);
   q.set('w', String(chipVis.w));
   try { history.replaceState(null, '', location.pathname + '?' + q.toString()); }
   catch (e) { /* file:// in some browsers refuses; the app still works */ }
+}
+
+/** How a link should name the batch on screen, or null if it has no address:
+ *  the bare file name when it sits beside the manifest (what `resolveBatch`
+ *  expands), otherwise the URL it was fetched from. */
+function deepLinkBatch() {
+  if (!S.batch || !S.batchUrl) return null;
+  const file = S.batchUrl.split('?')[0].split('/').pop();
+  const base = CFG.manifest.replace(/[^/]*$/, '');
+  return S.batchUrl === base + file ? file : S.batchUrl;
+}
+
+/** Put the link to this point, as the address bar has it, on the clipboard --
+ *  the thing a labeller sends when they want a second opinion. */
+async function copyPointLink(a) {
+  if (a.textContent === 'Link copied') return;
+  syncDeepLink();
+  const url = location.href;
+  try { await navigator.clipboard.writeText(url); a.textContent = 'Link copied'; }
+  catch (e) { window.prompt('Copy this link:', url); return; }
+  setTimeout(() => { a.textContent = 'Copy link'; }, 1500);
 }
 
 /** The point a link named, or -1. Matched on `id`, never on index: a batch is
@@ -2043,7 +2123,11 @@ function goTo(i) {
     + ' <a href="' + explorerUrl(p.lat, p.lon) + '" target="_blank" rel="noopener" '
     + 'title="EO Time Series Explorer — Sentinel-2 scenes for this sample as '
     + 'a chip series and an index plot, opened on the scheme and index you are '
-    + 'using here. No sign-in required.">Time-series explorer</a>';
+    + 'using here. No sign-in required.">Time-series explorer</a>'
+    + ' <a href="#" id="pt-share" title="Copy a link that opens this exact '
+    + 'sample, on the same filmstrip scheme and width, for whoever you are '
+    + 'asking. It does not carry your expert id.">Copy link</a>';
+  $('pt-share').onclick = e => { e.preventDefault(); copyPointLink(e.currentTarget); };
 
   syncDeepLink();
 
@@ -2347,8 +2431,24 @@ function updateProgress() {
   $('progress-wrap').setAttribute('aria-valuenow', Math.round(pct));
   $('progress-wrap').setAttribute('aria-valuetext',
     done + ' of ' + total + ' assigned samples completed');
-  $('pill-progress').textContent = done + ' / ' + total;
-  $('pill-progress').title = total === S.points.length
+  // "Complete" means every sample assigned to you is called.
+  const closed = batchClosed(currentEntry());
+  const complete = closed || (total > 0 && done >= total);
+  const pill = $('pill-progress');
+  pill.textContent = closed ? '\u2713 Batch completed'
+    : complete ? '\u2713 Batch complete \u00B7 ' + done + ' / ' + total
+    : done + ' / ' + total;
+  pill.classList.toggle('ok', complete);
+  // Re-rendered when this batch's state flips AND when the batch changes: the
+  // one just left now reads from localStorage and must keep its mark.
+  const stamp = (S.batch && S.batch.batch_id) + ':' + complete;
+  S.batchComplete = complete;
+  if (stamp !== S.batchCompleteStamp) { S.batchCompleteStamp = stamp; renderBatchSelect(); }
+  $('pill-progress').title = closed
+    ? 'This batch is closed: its labelling round is finished for everyone.'
+    : complete
+    ? 'Every sample assigned to you in this batch is labelled.'
+    : total === S.points.length
     ? 'This batch has no reader assignments, so all ' + total + ' samples are yours.'
     : 'Your progress in this batch. Its ' + S.points.length
       + ' samples are divided between the assigned ecologists.';
@@ -2926,6 +3026,7 @@ function useMapSource(which) {
 }
 
 function initLayerControls() {
+  initLegendBox();
   // Built from EOX_YEARS rather than written out in the markup, so the year list
   // has one definition and the <select> cannot offer a year `BASES` has no
   // source for. The endpoints the campaign is about are marked, because nine
@@ -3042,6 +3143,7 @@ function wbIso(m) {
  *  date", which is the same words the app would use for a broken lookup. */
 function wbDateWords(m) {
   if (!m) return 'no imagery metadata here';
+  if (m.failed) return 'capture-date lookup failed \u2014 Esri did not answer';
   if (m.date) return m.date;
   if (m.base) return 'no dated survey — Esri\u2019s global base imagery'
                    + (m.res ? ' (' + m.res + ' m)' : '');
@@ -3103,29 +3205,57 @@ function wbFmtGap(gap, targetYear) {
 //    the requests carried on competing with the new point's tiles and sprites.
 //    So: cache the PROMISE, cap the concurrency, and abort on point change.
 const wbMetaCache = {};        // key -> resolved value (null is a real answer)
-const wbMetaInflight = {};     // key -> promise, so overlapping asks share one
+const wbMetaInflight = {};     // key -> {p, ctx}, so overlapping asks share one
 
-//: Everything in flight belongs to the point on screen. Moving off it makes all
-//: of that waste, and it is waste that competes with the new point's imagery.
+//: Everything in flight FOR THE POINT ON SCREEN belongs to it. Moving off it
+//: makes that waste, and it is waste that competes with the new point's
+//: imagery. The look-ahead for the points still to come (`wbPrefetchPoint`)
+//: carries its own signal and survives a point change -- the next point is the
+//: one it is working for.
 let wbMetaCtl = new AbortController();
+//: The look-ahead's lifetime. Replaced when a different batch is adopted.
+let wbPrefetchCtl = new AbortController();
 function wbMetaCancelPending() {
   wbMetaCtl.abort();
   wbMetaCtl = new AbortController();
-  for (const k of Object.keys(wbMetaInflight)) delete wbMetaInflight[k];
+  for (const k of Object.keys(wbMetaInflight))
+    if (wbMetaInflight[k].ctx.fg) delete wbMetaInflight[k];
 }
 
 //: A browser will happily open 40 of these and then serve the map's tiles
 //: behind them. Six keeps the archive responsive without starving the strip.
+//: The look-ahead may hold at most three of them, so the point on screen always
+//: has three to itself however far ahead the prefetch has got.
 const WB_META_CONCURRENCY = 6;
-let wbMetaActive = 0;
-const wbMetaQueue = [];
-function wbMetaSlot() {
-  if (wbMetaActive < WB_META_CONCURRENCY) { wbMetaActive++; return Promise.resolve(); }
-  return new Promise(ok => wbMetaQueue.push(ok));
+const WB_META_LOW_MAX = 3;
+let wbMetaActive = 0, wbMetaActiveLow = 0;
+const wbMetaQueue = [];          // {ctx, ok}; ctx.high is read at DISPATCH time
+function wbMetaCanRun(ctx) {
+  return wbMetaActive < WB_META_CONCURRENCY
+    && (ctx.high || wbMetaActiveLow < WB_META_LOW_MAX);
 }
-function wbMetaRelease() {
-  const next = wbMetaQueue.shift();
-  if (next) next(); else wbMetaActive--;
+function wbMetaPump() {
+  for (;;) {
+    // High first, in arrival order; then low. A look-ahead lookup the
+    // interpreter has caught up with is promoted (`ctx.high = true`) and jumps
+    // the queue on the next pump.
+    let i = wbMetaQueue.findIndex(j => j.ctx.high && wbMetaCanRun(j.ctx));
+    if (i < 0) i = wbMetaQueue.findIndex(j => wbMetaCanRun(j.ctx));
+    if (i < 0) return;
+    const job = wbMetaQueue.splice(i, 1)[0];
+    const low = !job.ctx.high;
+    wbMetaActive++; if (low) wbMetaActiveLow++;
+    let freed = false;
+    job.ok(() => {                // the release, exactly once
+      if (freed) return; freed = true;
+      wbMetaActive--; if (low) wbMetaActiveLow--;
+      wbMetaPump();
+    });
+  }
+}
+/** Resolves to a release function once a slot is free for `ctx`. */
+function wbMetaSlot(ctx) {
+  return new Promise(ok => { wbMetaQueue.push({ ctx: ctx, ok: ok }); wbMetaPump(); });
 }
 
 /** The zoom the sublayer is derived from. Deliberately the configured working
@@ -3151,45 +3281,119 @@ function wbTimeoutSignal(ms, outer) {
   return { signal, done: () => clearTimeout(timer) };
 }
 
-async function _wbQueryLayer(rel, pt, layerId, signal) {
-  await wbMetaSlot();
-  try { return await _wbQueryLayerNow(rel, pt, layerId, signal); }
-  finally { wbMetaRelease(); }
+//: Per REQUEST, and started only once the request holds a slot. Measured
+//: 2026-11-17 at 79.775E 15.975N: the 2018 releases answer their fine bands in
+//: 9-24 s cold (three probes past 60 s), the 2024 ones in ~1 s. The old 12 s
+//: budget covered the WHOLE lookup -- queue wait, both waves -- so on a point
+//: change, with ~40 probes sharing six slots, the 2018 side ran out of time
+//: while still queued and reported "no imagery metadata here" for a point
+//: whose band 8 carries a 2011-05-05 Maxar date.
+const WB_META_QUERY_MS = 45000;
+
+function wbAbortError() { return new DOMException('Aborted', 'AbortError'); }
+
+async function _wbQueryLayer(rel, pt, layerId, signal, ctx) {
+  const release = await wbMetaSlot(ctx || { high: true });
+  try {
+    // Aborted while queued: do not spend a slot on a request nobody wants.
+    if (signal && signal.aborted) throw wbAbortError();
+    const t = wbTimeoutSignal(WB_META_QUERY_MS, signal);
+    try { return await _wbQueryLayerNow(rel, pt, layerId, t.signal); }
+    finally { t.done(); }
+  } finally { release(); }
 }
 
+/** Web Mercator, the services' own reference system (wkid 102100). */
+function wbMercator(pt) {
+  const R = 6378137;
+  return { x: R * pt.lng * Math.PI / 180,
+           y: R * Math.log(Math.tan(Math.PI / 4 + pt.lat * Math.PI / 360)) };
+}
+
+/** One sublayer, one point.
+ *
+ *  Phrased the way the services are stored: the geometry as a bare `x,y` in
+ *  Web Mercator with `inSR=102100`, so the server is not projecting a WGS84
+ *  JSON point per request, and no `where=1=1`. Measured 2026-11-18 on the
+ *  2018-07-25 release at 79.775E 15.975N, one query each and the service is
+ *  noisy: 46-61 s (one a 500) as WGS84 JSON with the where, 26-38 s like this.
+ *  The answer is identical; the old releases are slow on Esri's side either
+ *  way, which is why the look-ahead and the build-time bake exist. */
 async function _wbQueryLayerNow(rel, pt, layerId, signal) {
+  const m = wbMercator(pt);
   const qs = new URLSearchParams({
-    f: 'json', where: '1=1',
+    f: 'json',
     outFields: 'SRC_DATE,SRC_DATE2,NICE_DESC,SRC_DESC,SRC_RES,SAMP_RES',
-    geometry: JSON.stringify({ x: pt.lng, y: pt.lat,
-                               spatialReference: { wkid: 4326 } }),
+    geometry: m.x.toFixed(2) + ',' + m.y.toFixed(2), inSR: '102100',
     returnGeometry: 'false', geometryType: 'esriGeometryPoint',
     spatialRel: 'esriSpatialRelIntersects'
   });
-  const j = await fetch(rel.metaUrl + '/' + layerId + '/query?' + qs, { signal })
-    .then(r => r.json());
+  const r = await fetch(rel.metaUrl + '/' + layerId + '/query?' + qs, { signal });
+  if (!r.ok) throw new Error('Esri metadata HTTP ' + r.status);
+  const j = await r.json();
+  // ArcGIS reports its own failures as HTTP 200 with an `error` body. Read as
+  // "no feature" that was a FAILURE recorded as an answer.
+  if (j && j.error) throw new Error('Esri metadata: '
+    + (j.error.message || 'error ' + j.error.code));
   return j && j.features && j.features[0] && j.features[0].attributes;
 }
 
-function wbFetchMeta(rel, pt, outerSignal) {
+/** The cache key: release and point to ~11 m. The bake seeds the same key. */
+function wbMetaKey(rel, pt) {
+  return rel.num + '|' + pt.lng.toFixed(4) + ',' + pt.lat.toFixed(4);
+}
+
+/** The capture date of `rel` at `pt`, shared between every caller who asks.
+ *
+ *  `opts.low` marks the look-ahead: it queues behind the point on screen and
+ *  survives a point change. Anyone else asking for the same key promotes it. */
+function wbFetchMeta(rel, pt, outerSignal, opts) {
   if (!rel || !rel.metaUrl) return Promise.resolve(null);
-  const key = rel.num + '|' + pt.lng.toFixed(4) + ',' + pt.lat.toFixed(4);
+  const key = wbMetaKey(rel, pt);
   if (key in wbMetaCache) return Promise.resolve(wbMetaCache[key]);
+  const low = !!(opts && opts.low);
   // Share the request that is already running for this key. The refine, the
   // read-out and the prefetch all want the current release at the same moment,
   // and before this each of them opened its own five probes.
-  if (key in wbMetaInflight) return wbMetaInflight[key];
-  const promise = _wbFetchMeta(rel, pt, key, outerSignal);
-  wbMetaInflight[key] = promise;
-  // Clear the slot only if it is still OURS. Going A -> B -> A cancels this
-  // request at B and starts a fresh one back at A, and the cancelled promise's
-  // handler runs after that -- an unconditional delete would evict the live
-  // entry and the next caller would open a third request instead of sharing it.
-  const release = () => {
-    if (wbMetaInflight[key] === promise) delete wbMetaInflight[key];
-  };
-  return promise.then(out => { release(); return out; },
-                      err => { release(); throw err; });
+  //
+  // The SHARED request carries only its lifetime signal (the point-change
+  // abort, or the look-ahead's own), never a caller's. It used to carry
+  // whichever caller opened it, so the read-out superseding itself (every
+  // `queueWbMeta`) killed the lookup the refine was waiting on too, and both
+  // got the cancelled answer. A caller's signal now stops that caller waiting
+  // and nothing else.
+  let entry = wbMetaInflight[key];
+  if (entry && !low && !entry.ctx.high) {
+    // The interpreter has caught up with the look-ahead: its queued probes are
+    // now the point on screen's.
+    entry.ctx.high = true;
+    wbMetaPump();
+  }
+  if (!entry) {
+    const ctx = low ? { high: false, fg: false, signal: wbPrefetchCtl.signal }
+                    : { high: true, fg: true, signal: wbMetaCtl.signal };
+    entry = { p: _wbFetchMeta(rel, pt, key, ctx), ctx: ctx };
+    wbMetaInflight[key] = entry;
+    // Clear the slot only if it is still OURS. Going A -> B -> A cancels this
+    // request at B and starts a fresh one back at A, and the cancelled
+    // promise's handler runs after that -- an unconditional delete would evict
+    // the live entry and the next caller would open a third request instead of
+    // sharing it.
+    const mine = entry;
+    const release = () => {
+      if (wbMetaInflight[key] === mine) delete wbMetaInflight[key];
+    };
+    mine.p.then(release, release);
+  }
+  const promise = entry.p;
+  if (!outerSignal) return promise;
+  if (outerSignal.aborted) return Promise.reject(wbAbortError());
+  return new Promise((ok, fail) => {
+    const stop = () => fail(wbAbortError());
+    outerSignal.addEventListener('abort', stop, { once: true });
+    promise.then(v => { outerSignal.removeEventListener('abort', stop); ok(v); },
+                 e => { outerSignal.removeEventListener('abort', stop); fail(e); });
+  });
 }
 
 /** The capture date out of one metadata row as `{date, precision}`, or null.
@@ -3254,7 +3458,7 @@ function wbRowInfo(at) {
  *  the 15 m global base" is a real answer about a point and reads completely
  *  differently from a failed lookup — the read-out says which.
  */
-async function _wbFetchMeta(rel, pt, key, outerSignal) {
+async function _wbFetchMeta(rel, pt, key, ctx) {
   const L0 = Math.min(Math.max(23 - wbMetaZoom(), 0), 13);
   // Wave one: the matched band, the three next-coarser, and the base layer that
   // bounds the walk. Concurrent, one round trip.
@@ -3269,35 +3473,73 @@ async function _wbFetchMeta(rel, pt, key, outerSignal) {
   for (let L = L0 - 1; L >= 0; L--) wave2.push(L);
   for (let L = L0 + 4; L <= 13; L++) if (wave1.indexOf(L) < 0) wave2.push(L);
 
-  // The shared abort, so leaving the point cancels this for every caller of it;
-  // `outerSignal` still composes for a caller with its own lifetime.
-  const t = wbTimeoutSignal(12000,
-    outerSignal ? AnySignal(outerSignal, wbMetaCtl.signal) : wbMetaCtl.signal);
+  // `ctx.signal` is this lookup's lifetime: the point-change abort for the
+  // point on screen, the look-ahead's own otherwise. Each request carries its
+  // own timeout (`_wbQueryLayer`), so time spent queued behind other lookups
+  // no longer counts against it.
+  ctx = ctx || { high: true, fg: true, signal: wbMetaCtl.signal };
+  const signal = ctx.signal;
+  //: Preference between two bands: nearer the matched band first, the finer on
+  //: a tie. Negative means `a` wins. Two bands equally far from the working zoom
+  //: describe the same ground, and the higher-resolution footprint is the one
+  //: whose date the interpreter can check by zooming in.
+  const pref = (a, b) => (Math.abs(a - L0) - Math.abs(b - L0)) || (a - b);
   const rows = new Map();          // layerId -> attributes
-  const probe = async bands => {
-    const hits = await Promise.all(bands.map(L =>
-      _wbQueryLayer(rel, pt, L, t.signal)
-        .then(a => [L, a]).catch(() => [L, null])));
-    for (const [L, a] of hits) if (a) rows.set(L, a);
-  };
-  const dated = () => [...rows.entries()].filter(([, a]) => wbRowDate(a));
-  try {
-    await probe(wave1);
-    if (!dated().length && wave2.length) await probe(wave2);
-  } finally { t.done(); }
+  const failedBands = new Set();   // bands that did NOT answer
+  let lastErr = null;
+  const dated = () => [...rows.entries()].filter(([, a]) => wbRowDate(a))
+    .sort((x, y) => pref(x[0], y[0]));
 
-  let out = null;
+  /** Ask `bands` together and return as soon as the answer is SETTLED: a dated
+   *  band has answered and every band that would beat it has answered too.
+   *  On a well-covered point that is the matched band alone, so the date is
+   *  on screen after one response instead of after the slowest of five --
+   *  and the rest are cancelled, which hands their slots to the other side.
+   *  The official Wayback app asks the matched band only; this keeps the
+   *  fallbacks for the points where that band is empty. */
+  const probe = bands => new Promise(done => {
+    const local = new AbortController();
+    const sig = AnySignal(signal, local.signal);
+    const answered = new Set();
+    let left = bands.length, settled = false;
+    const settledNow = () => {
+      const d = dated();
+      if (!d.length) return false;
+      const best = d[0][0];
+      return bands.every(L => pref(L, best) >= 0 || answered.has(L));
+    };
+    for (const L of bands) {
+      _wbQueryLayer(rel, pt, L, sig, ctx).then(
+        a => { if (settled) return; answered.add(L); if (a) rows.set(L, a); },
+        e => { if (settled) return; failedBands.add(L); lastErr = e; })
+      .then(() => {
+        left--;
+        if (settled) return;
+        if (settledNow()) { settled = true; local.abort(); done(); }
+        else if (!left) done();
+      });
+    }
+  });
+
+  await probe(wave1);
+  if (!dated().length && wave2.length && !signal.aborted) await probe(wave2);
+  if (signal.aborted) throw wbAbortError();
+
+  let out = null, complete = true;
   const hits = dated();
   if (hits.length) {
-    // Nearest the matched band, and the finer one on a tie: two bands equally
-    // far from the working zoom describe the same ground, and the higher-
-    // resolution footprint is the one whose date the interpreter can check by
-    // zooming in.
-    hits.sort((a, b) => (Math.abs(a[0] - L0) - Math.abs(b[0] - L0)) || (a[0] - b[0]));
     const [band, at] = hits[0];
     const d = wbRowDate(at);
     out = Object.assign({ date: d.date, precision: d.precision, band: band },
                         wbRowInfo(at));
+    // Complete unless a band that would have BEATEN this one failed.
+    for (const L of failedBands) if (pref(L, band) < 0) complete = false;
+  } else if (failedBands.size) {
+    // No date, and at least one band did not answer -- so the date may be in
+    // the band that failed. That is NOT "no dated survey", and it is not "no
+    // metadata" either: it is a lookup that broke, and it says so. Thrown, not
+    // cached, so the next ask tries again.
+    throw lastErr || new Error('Esri metadata did not answer');
   } else if (rows.size) {
     // Undated rows only. That is the 15 m global base and nothing else, which
     // means there is no dated high-resolution survey of this point in this
@@ -3306,7 +3548,12 @@ async function _wbFetchMeta(rel, pt, key, outerSignal) {
     out = Object.assign({ date: null, precision: null, base: true },
                         wbRowInfo(at));
   }
-  wbMetaCache[key] = out;
+  // Cache only a COMPLETE answer. A failure cached as `null` used to stick for
+  // the session: timeouts, aborts and error bodies all came back as "no
+  // imagery metadata here", and revisiting the point never asked again. A
+  // dated hit beside a failed band that might have beaten it is shown but not
+  // kept.
+  if (complete) wbMetaCache[key] = out;
   return out;
 }
 
@@ -3324,25 +3571,38 @@ const wbLocalCache = {};
 const WB_LOCAL_Z = 15;
 const WB_LOCAL_HOPS = 14;
 
-async function wbLocalReleases(pt, signal) {
+/** The tilemap tile a point falls in at WB_LOCAL_Z, as the cache key. */
+function wbLocalKey(pt) {
   const z = WB_LOCAL_Z;
   const n = Math.pow(2, z);
   const col = Math.floor((pt.lng + 180) / 360 * n);
   const latR = pt.lat * Math.PI / 180;
   const row = Math.floor((1 - Math.log(Math.tan(latR) + 1 / Math.cos(latR)) / Math.PI) / 2 * n);
-  const key = z + '/' + row + '/' + col;
+  return { key: z + '/' + row + '/' + col, z: z, row: row, col: col };
+}
+
+/** The distinct-imagery releases at `pt` if already known (baked, prefetched
+ *  or walked), without a request. */
+function wbLocalPeek(pt) { return wbLocalCache[wbLocalKey(pt).key] || null; }
+
+async function wbLocalReleases(pt, signal) {
+  const { key, z, row, col } = wbLocalKey(pt);
   if (wbLocalCache[key]) return wbLocalCache[key];
   const out = new Set();
   let i = 0, guard = 0;
+  // Only a walk that ENDED is an answer. One cut short by an abort or a failed
+  // hop used to be cached as the whole set for the session -- the same fault
+  // as the capture-date cache, one function over.
+  let broken = false;
   while (i < wb.releases.length && guard++ < WB_LOCAL_HOPS) {
-    if (signal && signal.aborted) break;
+    if (signal && signal.aborted) { broken = true; break; }
     const rel = wb.releases[i];
     const url = rel.tileUrl.replace('/tile/', '/tilemap/')
       .replace('{z}', z).replace('{y}', row).replace('{x}', col);
     const t = wbTimeoutSignal(6000, signal);
     let tm;
     try { tm = await fetch(url, { signal: t.signal }).then(r => r.json()); }
-    catch (err) { break; }
+    catch (err) { broken = true; break; }
     finally { t.done(); }
     if (!tm || tm.valid === false || !(tm.data && tm.data[0])) break;
     const actual = (tm.select && tm.select.length) ? Number(tm.select[0]) : rel.num;
@@ -3350,7 +3610,7 @@ async function wbLocalReleases(pt, signal) {
     const ai = wb.releases.findIndex(x => x.num === actual);
     i = (ai >= 0 ? ai : i) + 1;
   }
-  wbLocalCache[key] = out;
+  if (!broken) wbLocalCache[key] = out;
   return out;
 }
 
@@ -3367,12 +3627,129 @@ function wbNearestRelease(isoDate) {
 }
 
 /** The `k` releases whose release date is nearest `isoDate`, nearest first. */
-function wbNearestReleases(isoDate, k) {
-  return wb.view.slice()
+function wbNearestReleases(isoDate, k, view) {
+  return (view || wb.view).slice()
     .map(i => ({ i, gap: Math.abs(new Date(wb.releases[i].date) - new Date(isoDate)) }))
     .filter(o => isFinite(o.gap))
     .sort((a, b) => a.gap - b.gap)
     .slice(0, k).map(o => o.i);
+}
+
+/** The release in `view` whose CAPTURE date at `pt` is nearest `target`.
+ *
+ *  Outward from the nearest release by release date, two at a time, rather
+ *  than all four at once. The nearest two answer on most points, and when they
+ *  do the second wave never goes out. `alive()` returning false stops it
+ *  between waves (the interpreter moved on). Shared by the refine and the
+ *  look-ahead so the look-ahead warms exactly the keys the refine will ask. */
+async function wbBestRelease(view, target, pt, opts, alive) {
+  const cands = wbNearestReleases(target, 4, view);
+  let pick = null, pickGap = Infinity;
+  for (let w = 0; w < cands.length; w += 2) {
+    const wave = cands.slice(w, w + 2);
+    const metas = await Promise.all(wave.map(i =>
+      wbFetchMeta(wb.releases[i], pt, null, opts).catch(() => null)));
+    wave.forEach((i, k) => {
+      const iso = wbIso(metas[k]);
+      if (!iso) return;
+      const g = Math.abs(wbGapYears(iso, target));
+      if (g < pickGap) { pickGap = g; pick = i; }
+    });
+    if (pick != null) return pick;          // the nearer wave answered
+    if (alive && !alive()) return null;     // moved on
+  }
+  return pick;
+}
+
+// ── capture dates ahead of the interpreter ──────────────────────────────────
+// The old releases take 10-60 s a query on Esri's side, so the only way the
+// date is on screen when a point opens is to have asked before it opened.
+// Two halves:
+//   * BAKED: build_batch_wayback.py writes the answers for each expert's first
+//     few points into the batch (`point.wayback`), and `wbSeedBaked` loads
+//     them into the same caches a live lookup fills. Nothing is requested.
+//   * LOOK-AHEAD: for the next few outstanding points, the same walk the point
+//     change does -- the local releases, then `wbBestRelease` towards both
+//     targets -- at low priority, one point at a time.
+const WB_BAKE_VERSION = 'wbm1';
+const WB_PREFETCH_AHEAD = 3;
+const wbPrefetched = new Set();         // point ids already walked
+let wbPrefetchList = [];
+let wbPrefetchRunning = false;
+
+/** Load a batch's baked capture dates into the live caches.
+ *
+ *  Only a bake of THIS recipe: same version, same band (the metadata zoom) and
+ *  the same tilemap zoom. A bake of another recipe is ignored rather than
+ *  half-trusted; the live path fills in. */
+function wbSeedBaked(points) {
+  let n = 0;
+  for (const p of points || []) {
+    const b = p.wayback;
+    if (!b || b.v !== WB_BAKE_VERSION) continue;
+    const pt = { lng: p.lon, lat: p.lat };
+    if (b.z === wbMetaZoom() && b.meta) {
+      for (const num of Object.keys(b.meta)) {
+        const key = wbMetaKey({ num: Number(num) }, pt);
+        if (!(key in wbMetaCache)) { wbMetaCache[key] = b.meta[num]; n++; }
+      }
+    }
+    if (b.local_z === WB_LOCAL_Z && b.local_hops === WB_LOCAL_HOPS
+        && Array.isArray(b.local)) {
+      const k = wbLocalKey(pt).key;
+      if (!wbLocalCache[k]) wbLocalCache[k] = new Set(b.local.map(Number));
+    }
+  }
+  return n;
+}
+
+/** Everything the point change will ask for at `p`, asked now, at low priority. */
+async function wbPrefetchPoint(p) {
+  const pt = { lng: p.lon, lat: p.lat };
+  const sig = wbPrefetchCtl.signal;
+  let view = wb.releases.map((_, i) => i);
+  if (wb.localOnly) {
+    let nums = null;
+    try { nums = await wbLocalReleases(pt, sig); } catch (err) { nums = null; }
+    if (nums && nums.size)
+      view = view.filter(i => nums.has(wb.releases[i].num));
+  }
+  if (sig.aborted) return;
+  const alive = () => !sig.aborted;
+  await Promise.all([WB_TARGET_A, WB_TARGET_B].map(t =>
+    wbBestRelease(view, t, pt, { low: true }, alive)));
+}
+
+/** Point the look-ahead at `points` (the next outstanding ones, in order).
+ *  Replaces the list rather than appending: a point the interpreter skipped
+ *  past is no longer worth asking about. One point at a time, so the
+ *  look-ahead never holds more than one point's probes in the queue. */
+function wbPrefetchQueue(points) {
+  if (!wb.loaded || !wb.on) return;
+  wbPrefetchList = points.filter(p => !wbPrefetched.has(p.id));
+  if (!wbPrefetchRunning) wbPrefetchRun();
+}
+
+async function wbPrefetchRun() {
+  wbPrefetchRunning = true;
+  try {
+    while (wbPrefetchList.length) {
+      const p = wbPrefetchList.shift();
+      if (wbPrefetched.has(p.id)) continue;
+      wbPrefetched.add(p.id);
+      try { await wbPrefetchPoint(p); } catch (err) { /* the live path covers it */ }
+    }
+  } finally { wbPrefetchRunning = false; }
+}
+
+/** A new batch: the old look-ahead is for points that are no longer here. */
+function wbPrefetchReset() {
+  wbPrefetchCtl.abort();
+  wbPrefetchCtl = new AbortController();
+  for (const k of Object.keys(wbMetaInflight))
+    if (!wbMetaInflight[k].ctx.fg) delete wbMetaInflight[k];
+  wbPrefetchList = [];
+  wbPrefetched.clear();
 }
 
 // Fires on every frame of a pan, so it does the camera and nothing else. The
@@ -3554,17 +3931,31 @@ function initWayback() {
     try {
       // A then B used to be awaited in series for no reason: they are two
       // independent lookups against two different releases.
+      //
+      // Each side fails on its own. One slow 2018 release used to sink the
+      // whole Promise.all, and the 2024 date that HAD arrived went with it.
+      // A failure is a `{failed}` marker, not null: null reads "no imagery
+      // metadata here", which is a claim about the point, not the lookup.
+      const side = rel => wbFetchMeta(rel, pt, ctl.signal).catch(err => {
+        if (err.name === 'AbortError') throw err;
+        return { failed: true, date: null, error: err.message };
+      });
       const [a, bm] = await Promise.all([
-        wbFetchMeta(wb.releases[wb.idx], pt, ctl.signal),
-        wbCmp.on ? wbFetchMeta(wb.releases[wbCmp.idxB], pt, ctl.signal)
-                 : Promise.resolve(null)
+        side(wb.releases[wb.idx]),
+        wbCmp.on ? side(wb.releases[wbCmp.idxB]) : Promise.resolve(null)
       ]);
       if (gen !== wbMetaGen) return;
       wb.metaA = a;
       wb.metaB = wbCmp.on ? bm : null;
       let html = (wbCmp.on ? '◀ ' : '') + 'captured ' + fmtM(a);
       if (wbCmp.on) html += '<br>▶ captured ' + fmtM(bm);
+      if ((a && a.failed) || (bm && bm.failed))
+        html += ' <a href="#" id="wb-meta-retry">Retry</a>';
       metaEl.innerHTML = html + gapWarningHTML();
+      const retry = $('wb-meta-retry');
+      if (retry) retry.addEventListener('click', ev => {
+        ev.preventDefault(); queueWbMeta();
+      });
       const nudge = $('wb-flag-gap');
       if (nudge) nudge.addEventListener('click', () => {
         if (!cur.flags.has('imagery_gap')) toggleFlag('imagery_gap');
@@ -3633,6 +4024,11 @@ function initWayback() {
       refreshSelects();
       return;
     }
+    useLocalSet(nums);
+  }
+
+  /** Narrow the release list to `nums` (the distinct-imagery releases here). */
+  function useLocalSet(nums) {
     wb.view = wb.releases.map((_, i) => i).filter(i => nums.has(wb.releases[i].num));
     wb.idx = snapToView(wb.idx);
     wbCmp.idxB = snapToView(wbCmp.idxB);
@@ -3779,6 +4175,8 @@ function initWayback() {
         await applyLocalFilter();
         if (wb.on && wb.localOnly) await wbSnapToTargets();
       }
+      // Start on the points still to come only now, behind this one.
+      if (wb.on && S.batch) wbPrefetchQueue(nextOutstandingPoints(WB_PREFETCH_AHEAD));
     } else {
       wb.on = false;
       if (map.getLayer(WB_LAYER))
@@ -3889,29 +4287,8 @@ function initWayback() {
     if (!wb.pt) return;
     const gen = ++refineGen;
     const pt = wb.pt;
-    // Outward from the nearest release, two at a time, rather than all four at
-    // once. The nearest two answer on most points, and when they do the second
-    // wave never goes out -- which halves this function's share of the fan-out
-    // in the common case without adding a round trip to the uncommon one.
-    const best = async (target) => {
-      const cands = wbNearestReleases(target, 4);
-      let pick = null, pickGap = Infinity;
-      for (let w = 0; w < cands.length; w += 2) {
-        const wave = cands.slice(w, w + 2);
-        const metas = await Promise.all(wave.map(i =>
-          wbFetchMeta(wb.releases[i], pt).catch(() => null)));
-        wave.forEach((i, k) => {
-          const m = metas[k];
-          const iso = wbIso(m);
-          if (!iso) return;
-          const g = Math.abs(wbGapYears(iso, target));
-          if (g < pickGap) { pickGap = g; pick = i; }
-        });
-        if (pick != null) return pick;          // the nearer wave answered
-        if (gen !== refineGen || pt !== wb.pt) return null;   // moved on
-      }
-      return pick;
-    };
+    const alive = () => gen === refineGen && pt === wb.pt;
+    const best = target => wbBestRelease(wb.view, target, pt, null, alive);
     const [ia, ib] = await Promise.all([best(WB_TARGET_A), best(WB_TARGET_B)]);
     if (gen !== refineGen || pt !== wb.pt) return;
     let moved = false;
@@ -3928,6 +4305,22 @@ function initWayback() {
     // the new point's tiles, sprites and dense sidecar.
     wbMetaCancelPending();
     if (!wb.on) return;
+    // The releases at the NEW point already known -- baked into the batch or
+    // walked by the look-ahead. Then there is nothing to guess: narrow the list
+    // and pick inside it straight away, synchronously, so the read-out's first
+    // lookup is already for the right releases. The two-pass route below asks
+    // for the previous point's releases at this point first, which is up to a
+    // dozen slow Esri queries for releases about to be replaced.
+    const known = wb.localOnly && wbLocalPeek(wb.pt);
+    if (known && known.size) {
+      // A walk still running for the point just left would land after this
+      // and narrow the list to THAT point's releases.
+      if (wbLocalAbort) { wbLocalAbort.abort(); wbLocalAbort = null; }
+      useLocalSet(known);
+      if (wbCmp.everSet) { wbPickTargets(); wbSnapRefine(); }
+      else queueWbMeta();
+      return;
+    }
     queueWbMeta();
     // A new point is a new place: the release that was nearest 2018's imagery
     // there may be serving 2011 here. Same two passes as the turn-on -- pick by
@@ -5613,16 +6006,22 @@ function showBrowserLayer(spec) {
 
 /** Provenance and legend for the active layer. Nothing goes on screen without
  *  its end year: a 2021 dataset asked a 2024 question answers 2021. */
+/** The × hides the box for the current layer only; the layer stays on, and
+ *  choosing another layer shows its legend again. */
+var legendDismissedFor = null;
 function renderEELegend() {
-  const el = $('ee-legend');
-  if (!el) return;
+  const el = $('ee-legend'), box = $('ee-legend-box');
+  if (!el || !box) return;
   const spec = EE_LAYERS[eeActive.key];
   $('ee-op-row').style.display = spec ? '' : 'none';
   if (!spec) {
-    el.innerHTML = ''; el.style.display = 'none'; eeLayerNote(''); return;
+    el.innerHTML = ''; box.style.display = 'none'; legendDismissedFor = null;
+    eeLayerNote(''); return;
   }
-  el.style.display = '';
-  el.innerHTML = '<div class="ee-prov"><b>' + esc(spec.label) + '</b><br>'
+  if (legendDismissedFor !== eeActive.key) legendDismissedFor = null;
+  $('ee-legend-title').textContent = spec.label;
+  box.style.display = legendDismissedFor ? 'none' : '';
+  el.innerHTML = '<div class="ee-prov">'
     + (spec.end ? 'ends <b>' + spec.end + '</b> · ' : '')
     + [spec.res, spec.cover].filter(Boolean).map(esc).join(' · ') + '</div>'
     + spec.legend()
@@ -5631,6 +6030,27 @@ function renderEELegend() {
          + '. Absence here is not evidence of stability after '
          + spec.end + '.</div>'
        : '');
+  syncLegendBox();
+}
+
+/** Bottom-align the legend box with the controls stack, which is top-anchored
+ *  and changes height when its cards open or collapse. */
+function syncLegendBox() {
+  const box = $('ee-legend-box'), ctrl = $('ctrl-right'), m = $('map');
+  if (!box || !ctrl || !m) return;
+  const gap = Math.max(m.getBoundingClientRect().bottom
+    - ctrl.getBoundingClientRect().bottom, 8);
+  box.style.bottom = gap + 'px';
+}
+function initLegendBox() {
+  const close = $('ee-legend-close');
+  if (close) close.addEventListener('click', () => {
+    legendDismissedFor = eeActive.key;
+    $('ee-legend-box').style.display = 'none';
+  });
+  const ctrl = $('ctrl-right');
+  if (ctrl && window.ResizeObserver) new ResizeObserver(syncLegendBox).observe(ctrl);
+  window.addEventListener('resize', syncLegendBox);
 }
 
 function eeLayerNote(html) {
@@ -8274,11 +8694,13 @@ function prefetchAhead() {
         const a = wb.releases[wb.idx], b = wb.releases[wbCmp.idxB];
         if (a) warmTiles(a.tileUrl, p.lon, p.lat, z);
         if (b && wbCmp.on) warmTiles(b.tileUrl, p.lon, p.lat, z);
-        const pt = { lng: p.lon, lat: p.lat };
-        if (a) wbFetchMeta(a, pt).catch(() => {});
-        if (b && wbCmp.on) wbFetchMeta(b, pt).catch(() => {});
       }
     }
+    // Capture dates for the next few points. This used to ask for the CURRENT
+    // point's two releases at the next points, which are rarely the releases
+    // the next point snaps to -- the look-ahead walks what the point change
+    // will actually ask for.
+    wbPrefetchQueue(nextOutstandingPoints(WB_PREFETCH_AHEAD));
     prefetchChips();
   });
 }
@@ -8806,7 +9228,11 @@ function initDrop() {
       const rows = trimmed.startsWith('{') || trimmed.startsWith('[')
         ? null : parseCSV(trimmed);
       if (rows && looksLikeLabels(rows)) { importLabelsAndReport(rows, f.name); return; }
-      adoptBatch(parseBatch(text, f.name));
+      const batch = parseBatch(text, f.name);
+      // A file has no address. Left set, the previous batch's URL would be
+      // shared as this one's link and searched for this one's sprites.
+      S.batchUrl = null;
+      adoptBatch(batch);
     }
     catch (err) { setLoading('Could not read that file', esc(err.message)); }
   });
@@ -8821,11 +9247,7 @@ function initDrop() {
  */
 /** Is there work here for this person? A batch assigned to nobody in particular
  *  is for everybody: that is what the setup page makes unless told to share. */
-function batchIsMine(b, id) {
-  const a = b.assigned || {};
-  if (!Object.keys(a).length && !b.assigned_to) return true;
-  return (a[id] || 0) > 0 || String(b.assigned_to || '') === id;
-}
+function batchIsMine(b, id) { return batchWho(b, id).isMine; }
 
 function pickEntryBatch() {
   const id = Expert.id();
@@ -8834,12 +9256,23 @@ function pickEntryBatch() {
   // build_label_batches.py, so this needs no batch file downloaded.
   const mine = S.manifest.filter(b => batchIsMine(b, id));
   const unfinished = mine.find(b => !batchLooksDone(b));
-  return unfinished || mine[0] || null;
+  return unfinished || mine.find(b => !batchClosed(b)) || mine[0] || null;
+}
+
+/** A batch the campaign has closed (`completed: true` in the manifest). The
+ *  same for every reader in every browser: the round is finished whether or not
+ *  this browser ever held its labels, and nobody is routed back into it. */
+function batchClosed(entry) { return !!(entry && entry.completed); }
+
+/** The manifest entry for the batch on screen, if it came from the manifest. */
+function currentEntry() {
+  return S.batch && S.manifest.find(b => b.batch_id === S.batch.batch_id) || null;
 }
 
 /** Cheap local read of whether this expert has finished a manifest entry:
  *  the labels for it are in this browser under their namespace. */
 function batchLooksDone(entry) {
+  if (batchClosed(entry)) return true;
   try {
     const raw = localStorage.getItem(
       LS.key(entry.batch_id));
@@ -8850,21 +9283,33 @@ function batchLooksDone(entry) {
   } catch (e) { return false; }
 }
 
+/** Done, for the batch on screen from memory (localStorage lags a save by an
+ *  idle tick) and for any other from this browser's copy. */
+function batchIsDone(entry) {
+  if (batchClosed(entry)) return true;
+  if (S.batch && entry.batch_id === S.batch.batch_id) return !!S.batchComplete;
+  return batchLooksDone(entry);
+}
+
 /** The picker, when there is nothing obvious to resume. Assignments first,
  *  everything else greyed but still reachable — a batch nobody is assigned is
  *  still a batch somebody may need to open. */
 function showBatchPicker(reason) {
   const id = Expert.id();
   const row = b => {
-    const n = (b.assigned && b.assigned[id]) || 0;
-    const mine = batchIsMine(b, id);
+    const w = batchWho(b, id);
+    const mine = w.isMine;
     return '<button class="pick' + (mine ? '' : ' dim')
       + '" data-act="batch" data-arg="' + esc(b.file) + '">'
       + '<b>' + esc(b.batch_id || b.file) + '</b>'
-      + (b.n ? ' · ' + b.n + ' samples' : '')
+      + (batchClosed(b) || (mine && batchIsDone(b))
+         ? ' <span class="badge-done">\u2713 completed</span>' : '')
+      + ((w.mine || b.n) ? ' · ' + (w.mine || b.n) + ' samples' : '')
       + (b.channel ? ' · ' + esc(b.channel) : '')
-      + (mine ? ' · <span style="color:var(--accent)">' + (n ? n + ' assigned to you' : 'for everyone') + '</span>'
-              : ' · not assigned to you')
+      + (mine ? ' · <span style="color:var(--accent)">'
+                + (w.everyone ? 'for everyone' : 'for you'
+                   + (w.others ? ' (with ' + esc(w.others) + ')' : '')) + '</span>'
+              : ' · ' + (w.names ? 'for ' + esc(w.names) : 'not assigned to you'))
       + '</button>';
   };
   const sorted = S.manifest.slice().sort((a, b) => {

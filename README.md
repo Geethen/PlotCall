@@ -197,6 +197,7 @@ Then build the desired products:
 python src/build_batch_evidence.py --batch app/batches/b001.json
 python src/build_batch_chips.py --batch app/batches/b001.json
 python src/build_batch_dense.py --batch app/batches/b001.json
+python src/build_batch_wayback.py --batch app/batches/b001.json   # archive capture dates; no account needed
 ```
 
 See [Earth Engine access for baking](docs/guides/earth-engine-for-baking.md) for setting up the Cloud project and default project the bakers rely on.
@@ -323,6 +324,7 @@ src/
   build_batch_evidence.py summary evidence builder
   build_batch_chips.py    Sentinel-2 filmstrip builder
   build_batch_dense.py    dense spectral-series builder
+  build_batch_wayback.py  archive capture dates for the first samples
   label_cell.py           Sentinel-2 cell geometry
   label_rounds.py         label collection and round summaries
 tests/                    unit and browser tests
