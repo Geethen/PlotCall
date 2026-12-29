@@ -3,7 +3,7 @@
 //
 // Split out of app.js for the same reason as js/cell.js: this is code with a
 // SECOND IMPLEMENTATION in Python -- `combo_bounds()` and the combo table in
-// `src/build_batch_chips.py` -- and the two drifting apart does not look like a
+// `src/plotcall/build_batch_chips.py` -- and the two drifting apart does not look like a
 // bug. It looks like the imagery changed. A sprite baked through one ramp and a
 // tint painted through another are two exposures of the same pixel, and
 // `tests/test_chip_ramp.py` is what stops that, by running this file in node

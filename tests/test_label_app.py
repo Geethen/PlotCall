@@ -100,7 +100,7 @@ def _b001_is_baked() -> bool:
 needs_baked_b001 = pytest.mark.skipif(
     not _b001_is_baked(),
     reason="app/batches/b001.json carries no baked evidence "
-           "(see src/build_batch_evidence.py and src/build_batch_dense.py)")
+           "(see src/plotcall/build_batch_evidence.py and src/plotcall/build_batch_dense.py)")
 
 
 class Sheet:
@@ -2822,7 +2822,7 @@ EVIDENCE_BATCH = {
 
 
 #: A baked filmstrip: one sprite per point, `len(years)` cells wide, sliced in
-#: the browser. Built by `src/build_batch_chips.py` so remote computation occurs
+#: the browser. Built by `src/plotcall/build_batch_chips.py` so remote computation occurs
 #: before the reader opens the point. The pixels do not matter here; the
 #: geometry does.
 def _sprite_png(cells=9, cell=8):
@@ -3843,8 +3843,7 @@ def test_the_square_drawn_is_the_sentinel_pixel(browser, server):
     """`s2Cell` in the page against `label_cell.cell` in Python — the same
     check `tests/test_label_cell.py` runs in node, but through the app's own
     `pointCell`, which is what actually reaches the map."""
-    sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
-    py_cell = pytest.importorskip("label_cell")
+    from plotcall import label_cell as py_cell
     base, _ = server
     page, ctx = open_app(browser, base)
     try:
@@ -4746,11 +4745,10 @@ def test_the_calibration_stage_is_saved_and_reported(browser, server, tmp_path, 
         text = page.evaluate("toCSV(Object.values(S.labels))")
     finally:
         ctx.close()
-    sys.path.insert(0, str(APP_DIR.parent / "src"))
-    import label_rounds
+    from plotcall import label_rounds
     path = tmp_path / "export.csv"
-    path.write_text(text)
-    label_rounds.report(label_rounds.dedupe(label_rounds.read_files([path])))
+    path.write_text(text, encoding="utf-8")
+    label_rounds.report(label_rounds.dedupe(label_rounds.read_labels([path])))
     out = capsys.readouterr().out
     assert "calibration (qualification): 1 rows" in out and "no qualification rows" not in out
 

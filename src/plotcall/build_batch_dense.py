@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 """Bake dense Sentinel-2 index series for a PlotCall batch.
 
 The dense series contains clear-sky observations throughout each year rather
@@ -9,12 +8,12 @@ so the batch JSON remains compact and the browser loads only the active point.
 ``series_for`` must match ``denseFetchLive()`` in ``label_app.html``: collection,
 filters, mask, footprint and scale are one scientific recipe with a baked and a
 live execution path. The footprint is the labelled Sentinel-2 pixel described
-by ``src/label_cell.py``, not a neighbourhood around the point.
+by ``src/plotcall/label_cell.py``, not a neighbourhood around the point.
 
 Usage
 -----
-    python src/build_batch_dense.py --batch app/batches/b001.json
-    python src/build_batch_dense.py --batch app/batches/b001.json --dry-run
+    plotcall dense --batch app/batches/b001.json
+    plotcall dense --batch app/batches/b001.json --dry-run
 
 Runs are resumable. Existing sidecars made with the current
 ``DENSE_BAKE_VERSION`` are skipped unless ``--force`` is used.
@@ -98,7 +97,7 @@ def bake_one(ee, point: dict, years: list[int], out: Path) -> tuple[str, int]:
     # Write-then-rename, so an interrupted bake never leaves a half file that
     # the resume logic would then skip.
     tmp = out.with_suffix(out.suffix + ".part")
-    tmp.write_text(json.dumps(data, separators=(",", ":")))
+    tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     os.replace(tmp, out)
     return point["id"], len(data["t"])
 
@@ -191,7 +190,7 @@ def main() -> None:
                         help="say what would be baked; no Earth Engine")
     args = parser.parse_args()
 
-    batch = json.loads(args.batch.read_text())
+    batch = json.loads(args.batch.read_text(encoding="utf-8"))
     meta = bake(batch, args.batch, workers=args.workers, force=args.force,
                 dry_run=args.dry_run)
     if not meta:
@@ -199,7 +198,7 @@ def main() -> None:
     batch["dense"] = meta
     # Write then rename so interruption cannot leave a truncated batch file.
     tmp = args.batch.with_suffix(".json.part")
-    tmp.write_text(json.dumps(batch, indent=1))
+    tmp.write_text(json.dumps(batch, indent=1), encoding="utf-8")
     os.replace(tmp, args.batch)
     print(f"  wrote {args.batch}  (dense.version = {meta['version']})")
 

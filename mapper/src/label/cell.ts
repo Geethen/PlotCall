@@ -1,11 +1,11 @@
-// TypeScript port of app/js/cell.js (the JS twin of src/label_cell.py). The LOGIC is unchanged;
+// TypeScript port of app/js/cell.js (the JS twin of src/plotcall/label_cell.py). The LOGIC is unchanged;
 // only types and `export` were added. tests/test_labeller_cell.py bundles this file with esbuild and
 // runs it against label_cell.py. If app/js/cell.js changes, change this the same way.
 // The labelling cell: one Sentinel-2 pixel, named the same way in every place
 // that has to agree about it.
 //
 // Split out of app.js because this is the code with a SECOND IMPLEMENTATION --
-// `src/label_cell.py` -- and the two drifting apart is a silent scientific
+// `src/plotcall/label_cell.py` -- and the two drifting apart is a silent scientific
 // fault: the interpreter judges one footprint while the builders reduce over
 // another. `tests/test_label_cell.py` runs the two against each other.
 //
@@ -27,7 +27,7 @@
 export const LABEL_CELL_M = 10;
 
 // ── THE LABELLING CELL IS ONE SENTINEL-2 PIXEL ──────────────────────────────
-// `src/label_cell.py` is this code in Python and its header is the reasoning;
+// `src/plotcall/label_cell.py` is this code in Python and its header is the reasoning;
 // `tests/test_label_cell.py` runs the two against each other in node. In one
 // line: a square *centred on the point* straddles four Sentinel-2 pixels and
 // covers no one of them, so the interpreter judged one footprint, the dense
@@ -44,7 +44,7 @@ export const WGS_E2 = WGS_F * (2 - WGS_F), WGS_EP2 = WGS_E2 / (1 - WGS_E2);
 export const UTM_K0 = 0.9996, DEG = Math.PI / 180;
 
 /** The EPSG code of the UTM zone ALPHAEARTH puts this point in: the standard 6-degree zone, with NO
- *  MGRS exceptions (`aef_epsg` in src/label_cell.py). The labeller's cell is the AlphaEarth pixel the
+ *  MGRS exceptions (`aef_epsg` in src/plotcall/label_cell.py). The labeller's cell is the AlphaEarth pixel the
  *  model is trained and mapped on -- every AlphaEarth tile sits in its standard zone on the 10 m lattice,
  *  and inference writes its maps in the covering tile's CRS -- so this is NOT the deployed app's
  *  Sentinel-2/MGRS cell: the two differ in the 32V strip (south-west Norway) and the Svalbard row. */
@@ -119,7 +119,7 @@ export interface S2Cell { epsg: number; x0: number; y0: number; ring: [number, n
 
 /** The AlphaEarth pixel containing (lon, lat), as a lon/lat ring (the name is the deployed app's). Without a zone given,
  *  a cell whose CENTRE lands across a zone meridian is taken in the centre's zone (no tile of the click's zone reaches
- *  it): `aef_cell` in src/label_cell.py. */
+ *  it): `aef_cell` in src/plotcall/label_cell.py. */
 export function s2Cell(lon: number, lat: number, epsgIn?: number | string): S2Cell {
   if (!Number(epsgIn)) {
     // ... if THAT cell's centre is on its own side; in the few-metre sliver where neither is, the click's zone is kept

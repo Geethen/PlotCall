@@ -4,7 +4,7 @@ This guide covers configuration and routine operation of the static application 
 
 ## Local demo
 
-From the repository root, run `uv run plotcall.py`. It opens the Setup page at <http://localhost:8000/setup.html> and saves labels to `data/labels/`.
+From the repository root, run `uv run plotcall`. It opens the Setup page at <http://localhost:8000/setup.html> and saves labels to `data/labels/`.
 
 Any other web server also works, for example `python -m http.server 8000 --directory app`. Labels then stay in browser storage until the reader exports them, unless a backend is configured.
 
@@ -100,7 +100,7 @@ Set `earth_engine.auth: off` when live layers are not part of the protocol. Bake
 Create batches from a CSV, Parquet or GeoJSON candidate table:
 
 ```bash
-python src/build_label_batches.py \
+uv run plotcall batches \
   --candidates candidates.csv \
   --campaign example \
   --channel coverage \
@@ -118,7 +118,7 @@ The builder appends or replaces entries in `batches/index.json`. Use a new campa
 To omit previously returned points:
 
 ```bash
-python src/build_label_batches.py \
+uv run plotcall batches \
   --candidates next_candidates.csv \
   --exclude-labelled pooled_labels.csv
 ```
@@ -128,7 +128,7 @@ python src/build_label_batches.py \
 Calibration points carry an agreed transition in a reference column:
 
 ```bash
-python src/build_label_batches.py \
+uv run plotcall batches \
   --candidates calibration.csv \
   --calibration \
   --reference-col transition \
@@ -139,7 +139,7 @@ python src/build_label_batches.py \
 Use a teaching stage for immediate explanations and a separate qualification stage for measurement:
 
 ```bash
-python src/build_label_batches.py \
+uv run plotcall batches \
   --candidates qualification.csv \
   --calibration \
   --reference-col transition \
@@ -154,7 +154,7 @@ Reference labels should be produced by a documented process. They are not made c
 A label audit has points that already carry a label read again, without showing it:
 
 ```bash
-python src/build_label_batches.py \
+uv run plotcall batches \
   --candidates earlier_labels.csv \
   --campaign example \
   --audit \
@@ -184,9 +184,9 @@ earthengine authenticate
 Available builders are:
 
 ```bash
-python src/build_batch_evidence.py --batch app/batches/b001.json
-python src/build_batch_chips.py --batch app/batches/b001.json
-python src/build_batch_dense.py --batch app/batches/b001.json
+uv run --extra bake plotcall evidence --batch app/batches/b001.json
+uv run --extra bake plotcall chips --batch app/batches/b001.json
+uv run --extra bake plotcall dense --batch app/batches/b001.json
 ```
 
 - `build_batch_evidence.py` adds compact summary values and annual context.
@@ -196,7 +196,7 @@ python src/build_batch_dense.py --batch app/batches/b001.json
 Archive capture dates need no account and none of the above:
 
 ```bash
-python src/build_batch_wayback.py --batch app/batches/b001.json
+uv run plotcall wayback --batch app/batches/b001.json
 ```
 
 This stores the Esri Wayback capture dates of each reader's first three samples in the batch, because Esri can take up to a minute to answer for older releases. The app looks up the following samples in the background. The label dates and map zoom are read from `plotcall.yaml`; run it again with `--force` after changing them. `build_label_batches.py --wayback` does the same while building.
@@ -251,8 +251,8 @@ The export contains completed label rows, not the batch definition. Dropping an 
 Pool local exports or download from the backend:
 
 ```bash
-python src/label_rounds.py --csv exports/*.csv --campaign example
-python src/label_rounds.py --url "YOUR_EXEC_URL" --campaign example
+uv run plotcall rounds --csv exports/*.csv --campaign example
+uv run plotcall rounds --url "YOUR_EXEC_URL" --campaign example
 ```
 
 Add `--exclude-out interpreted_ids.txt` to produce an exclusion list for the next batch build. Use `--binding "Class A -> Class B"` only for a transition selected before inspecting the round; it adds a comparison with the random control channel.

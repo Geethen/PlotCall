@@ -1,4 +1,4 @@
-"""plotcall.py: labels are kept, points become batches, strangers are refused."""
+"""plotcall/server.py: labels are kept, points become batches, strangers are refused."""
 import csv
 import http.client
 import json
@@ -9,8 +9,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-import plotcall  # noqa: E402
+from plotcall import server as plotcall  # noqa: E402
 
 YAML = """project: {campaign: demo}
 labelling: {dates: [2024]}
@@ -109,9 +108,9 @@ def test_part_of_a_file(server):
 
 
 def test_nothing_outside_the_app_is_served(server):
-    reply, _ = ask(server, "/../plotcall.py")
+    reply, _ = ask(server, "/../pyproject.toml")
     assert reply.status == 404
-    reply, _ = ask(server, "/../plotcall.py", Range="bytes=0-9")
+    reply, _ = ask(server, "/../pyproject.toml", Range="bytes=0-9")
     assert reply.status == 404
 
 
@@ -122,7 +121,7 @@ def points(tmp_path):
 
     def add(text, **options):
         out = plotcall.add_points("points.csv", text, config, outdir=tmp_path / "b", **options)
-        index = json.loads((tmp_path / "b" / "index.json").read_text())["batches"]
+        index = json.loads((tmp_path / "b" / "index.json").read_text(encoding="utf-8"))["batches"]
         return out, index, tmp_path / "b"
     return add
 
@@ -131,7 +130,7 @@ def test_points_become_batches_and_a_second_file_adds(points):
     text = "id,lon,lat\n0012,10,60\n0013,11,61\n"
     out, index, folder = points(text, per_batch=1)
     assert out == {"points": 2, "batches": 2, "first": "demo-r1-001.json"}
-    first = json.loads((folder / "demo-r1-001.json").read_text())
+    first = json.loads((folder / "demo-r1-001.json").read_text(encoding="utf-8"))
     assert first["points"][0]["id"] == "0012" and first["campaign"] == "demo"
     _, index, _ = points(text)
     assert [b["batch_id"] for b in index] == ["demo-r1-001", "demo-r1-002", "demo-r2-001"]
@@ -141,7 +140,7 @@ def test_points_become_batches_and_a_second_file_adds(points):
 
 def test_european_csv(points):
     _, _, folder = points("id;lon;lat\na;10,5;60,25\n")
-    point = json.loads((folder / "demo-r1-001.json").read_text())["points"][0]
+    point = json.loads((folder / "demo-r1-001.json").read_text(encoding="utf-8"))["points"][0]
     assert (point["lon"], point["lat"]) == (10.5, 60.25)
 
 

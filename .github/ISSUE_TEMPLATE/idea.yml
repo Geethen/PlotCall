@@ -1,0 +1,13 @@
+name: Suggest a change
+description: Something PlotCall could do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What labelling task are you trying to do?
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?

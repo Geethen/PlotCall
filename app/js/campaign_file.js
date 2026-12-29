@@ -1,6 +1,6 @@
 // @ts-check
 // A campaign file: one campaign's settings, points and assignments in one JSON
-// file, made by "Share with labellers" on the setup page (plotcall.py builds it)
+// file, made by "Share with labellers" on the setup page (src/plotcall/server.py builds it)
 // and opened by a labeller on open.html or by dropping it on the app.
 //
 //   { plotcall_file: 1, id, version, created, yaml, batches: [{…manifest entry, data}] }

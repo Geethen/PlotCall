@@ -3,7 +3,7 @@
 // that has to agree about it.
 //
 // Split out of app.js because this is the code with a SECOND IMPLEMENTATION --
-// `src/label_cell.py` -- and the two drifting apart is a silent scientific
+// `src/plotcall/label_cell.py` -- and the two drifting apart is a silent scientific
 // fault: the interpreter judges one footprint while the builders reduce over
 // another. `tests/test_label_cell.py` runs the two against each other.
 //
@@ -27,7 +27,7 @@
 const LABEL_CELL_M = 10;
 
 // ── THE LABELLING CELL IS ONE SENTINEL-2 PIXEL ──────────────────────────────
-// `src/label_cell.py` is this code in Python and its header is the reasoning;
+// `src/plotcall/label_cell.py` is this code in Python and its header is the reasoning;
 // `tests/test_label_cell.py` runs the two against each other in node. In one
 // line: a square *centred on the point* straddles four Sentinel-2 pixels and
 // covers no one of them, so the interpreter judged one footprint, the dense

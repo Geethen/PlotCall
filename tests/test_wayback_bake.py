@@ -1,6 +1,6 @@
 """The Wayback capture-date bake and the look-ahead (2026-11-18).
 
-`src/build_batch_wayback.py` re-implements five app functions in Python so a
+`src/plotcall/build_batch_wayback.py` re-implements five app functions in Python so a
 batch can carry the answers the app would otherwise wait 10-60 s per query for.
 A bake that disagrees with the app is worse than none: it is trusted, cached,
 and never re-asked. So every one of those functions is checked here against the
@@ -22,10 +22,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[1]
-sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-import build_batch_wayback as bw  # noqa: E402
+from plotcall import build_batch_wayback as bw  # noqa: E402
 from test_wayback_meta import (BASE, INDIA_2018, NODE, OSLO_2018_FINER_ONLY,  # noqa: E402
                                OSLO_2024, ARCTIC, _fn, _run)
 
@@ -33,7 +32,7 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="node not installed")
 
 
 def _node(code: str) -> str:
-    run = subprocess.run([NODE, "-e", code], capture_output=True, text=True,
+    run = subprocess.run([NODE, "-e", code], capture_output=True, encoding="utf-8",
                          check=False)
     assert run.returncode == 0, run.stderr.strip()[:3000]
     return run.stdout.strip()
@@ -85,7 +84,7 @@ def test_the_targets_are_the_campaigns_dates(tmp_path, dates):
     text = (f"project: {{campaign: my-study}}\nlabelling: {{dates: {dates}}}\n"
             "map: {point_zoom: 16}\n")
     path = tmp_path / "plotcall.yaml"
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     js = _node(f"const C = require({json.dumps(str(ROOT / 'app/js/settings.js'))}),"
                f" y = require({json.dumps(str(ROOT / 'app/vendor/js-yaml.min.js'))});"
                f"const c = C.parse({json.dumps(text)}, y).config;"
@@ -216,7 +215,7 @@ def test_the_batch_parser_keeps_the_bake():
     """`normalisePoints` and `KNOWN` are allow-lists: a key not named is dropped
     without a word, and the bake would silently do nothing."""
     assert "wayback:" in _fn("normalisePoints")
-    src = (ROOT / "app" / "js" / "app.js").read_text()
+    src = (ROOT / "app" / "js" / "app.js").read_text(encoding="utf-8")
     known = src[src.index("const KNOWN = new Set("):]
     assert "'wayback'" in known[:known.index(");")]
     assert bw.VERSION in src, "WB_BAKE_VERSION and VERSION must agree"
@@ -303,6 +302,6 @@ def test_the_look_ahead_walks_what_the_point_change_will_ask_for():
     pre = _fn("wbPrefetchPoint")
     assert "wbLocalReleases(pt" in pre and "wbBestRelease(view" in pre
     assert "{ low: true }" in pre
-    assert "wbBestRelease(wb.view" in (ROOT / "app" / "js" / "app.js").read_text()
+    assert "wbBestRelease(wb.view" in (ROOT / "app" / "js" / "app.js").read_text(encoding="utf-8")
     assert "wbPrefetchQueue(nextOutstandingPoints(WB_PREFETCH_AHEAD))" in \
         _fn("prefetchAhead")

@@ -2,7 +2,7 @@
 
 One file, `app/plotcall.yaml`, describes a campaign: what is labelled, on which dates, with which evidence, and by whom. Two ways to change it:
 
-- **With forms.** Run `uv run plotcall.py` and use the Setup page. It writes the file for you.
+- **With forms.** Run `uv run plotcall` and use the Setup page. It writes the file for you.
 - **By hand.** Edit the file in any text editor and reload the app.
 
 Start from the file you have, or copy one from [`examples/`](../examples). If something is wrong, the app lists the problems and does not start. A misspelt setting is a problem too, so nothing is ignored silently.

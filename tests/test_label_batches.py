@@ -17,13 +17,12 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-from build_batch_evidence import growing_season, season_groups  # noqa: E402
-from build_label_batches import (  # noqa: E402
+from plotcall.build_batch_evidence import growing_season, season_groups  # noqa: E402
+from plotcall.build_label_batches import (  # noqa: E402
     assign, assignment_counts, cut, exclude_labelled, normalise, to_points,
     write_batches, write_manifest)
-from label_rounds import (  # noqa: E402
+from plotcall.label_rounds import (  # noqa: E402
     BASELINE_CHANNEL, agreement, dedupe, enrichment, stage_rows, usable,
     who_column, yield_by_channel)
 
@@ -411,7 +410,7 @@ def test_points_are_grouped_so_each_window_is_composited_once():
 def test_an_audit_batch_hides_everything_that_gives_the_label_away(tmp_path, monkeypatch):
     """Built from an export of earlier labels: its classes and notes would
     otherwise be shown beside the point, before the call."""
-    import build_label_batches as blb
+    from plotcall import build_label_batches as blb
     table = candidates(3).assign(transition=["A -> B", "A -> A|A -> B", ""],
                                  class_2018="A", notes="new road")
     table.to_csv(tmp_path / "old.csv", index=False)
@@ -419,11 +418,11 @@ def test_an_audit_batch_hides_everything_that_gives_the_label_away(tmp_path, mon
                                       "--audit", "--assigned-col", "transition",
                                       "--prefix", "aud", "--outdir", str(tmp_path)])
     blb.main()
-    batch = json.loads((tmp_path / "aud001.json").read_text())
+    batch = json.loads((tmp_path / "aud001.json").read_text(encoding="utf-8"))
     assert batch["audit"] is True
     assert [p["assigned"] for p in batch["points"]] == [["A -> B"], ["A -> A", "A -> B"]]
     assert all(p["meta"] == {} for p in batch["points"])
-    [entry] = json.loads((tmp_path / "index.json").read_text())["batches"]
+    [entry] = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))["batches"]
     assert entry["audit"] is True
 
 
@@ -431,7 +430,7 @@ def test_the_annual_values_are_read_on_the_cells_own_grid():
     """A median has no projection. Without `crs` Earth Engine samples it on a
     lon/lat grid, which can return the neighbouring pixel."""
     from unittest.mock import MagicMock, patch
-    import build_batch_evidence as bbe
+    from plotcall import build_batch_evidence as bbe
     ee, image = MagicMock(), MagicMock()
     for name in ("normalizedDifference", "rename", "addBands", "select"):
         getattr(image, name).return_value = image

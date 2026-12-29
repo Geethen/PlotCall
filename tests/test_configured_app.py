@@ -13,8 +13,7 @@ import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-import plotcall  # noqa: E402
+from plotcall import server as plotcall  # noqa: E402
 
 ONE_DATE = """
 project: {campaign: demo, title: Demo}
@@ -79,7 +78,7 @@ def site(tmp_path, browser, monkeypatch):
                     path = batches / url.split("/batches/")[1].split("?")[0]
                     return r.fulfill(status=200 if path.exists() else 404,
                                      content_type="application/json",
-                                     body=path.read_text() if path.exists() else "")
+                                     body=path.read_text(encoding="utf-8") if path.exists() else "")
                 if url.startswith((base, "blob:", "data:")):
                     return r.continue_()
                 self.asked.append(url)
@@ -522,11 +521,11 @@ def test_the_model_result_waits_for_the_label(site):
 def test_a_one_date_campaign_can_be_audited(site):
     site.configure(ONE_DATE)
     path = site.folder / "batches" / "demo-r1-001.json"
-    batch = json.loads(path.read_text())
+    batch = json.loads(path.read_text(encoding="utf-8"))
     batch["audit"] = True
     for p in batch["points"]:
         p["assigned"] = ["forest"]
-    path.write_text(json.dumps(batch))
+    path.write_text(json.dumps(batch), encoding="utf-8")
     page = site.open("label_app.html?batch=batches/demo-r1-001.json&expert=e1")
     page.wait_for_function("typeof S !== 'undefined' && S.points.length > 0")
     page.evaluate("hideLoading()")

@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 """Bake a batch's Sentinel-2 filmstrips to static files before labelling.
 
 Static hosting has no server-side image cache. Because all points in a batch
@@ -14,9 +13,9 @@ change.
 
 Usage
 -----
-    python src/build_batch_chips.py --batch app/batches/b001.json \
+    plotcall chips --batch app/batches/b001.json \
         --combo SWIR1/NIR/GREEN NIR/RED/GREEN NIR/SWIR1/RED RED/GREEN/BLUE
-    python src/build_batch_chips.py --batch app/batches/b001.json --dry-run
+    plotcall chips --batch app/batches/b001.json --dry-run
 
 Runs are resumable. Existing sprites made with the current
 ``CHIP_BAKE_VERSION`` are skipped unless ``--force`` is used.
@@ -32,8 +31,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-import label_cell
-from build_batch_evidence import growing_season
+from . import label_cell
+from .build_batch_evidence import growing_season
 
 #: Bumped when the recipe below changes. The app compares it with what it finds
 #: in the batch and falls back to live Earth Engine on a mismatch, so a stale
@@ -46,7 +45,7 @@ from build_batch_evidence import growing_season
 #: chip2 -> chip3: the marks. A chip2 sprite carries one red ring at
 #: `max(width_m * 0.02, 6)` m, which is 6x the area of the cell being called and
 #: changes size with the width slider; chip3 carries the labelling cell itself
-#: (`src/label_cell.py`) with the ring demoted to a white locator. The app draws
+#: (`src/plotcall/label_cell.py`) with the ring demoted to a white locator. The app draws
 #: that same cell on the map, so a chip2 sprite next to a chip3 map shows the
 #: interpreter two different footprints for one call.
 CHIP_BAKE_VERSION = "chip3"
@@ -261,7 +260,7 @@ def sprite_url(ee, point: dict, years: list[int], combo: str, width_m: float,
     bands, vmin, vmax = combo_bounds(combo, stretch)
 
     # TWO marks, and they say different things. The RED SQUARE is the labelling
-    # cell -- the actual Sentinel-2 pixel, `src/label_cell.py` -- so what the
+    # cell -- the actual Sentinel-2 pixel, `src/plotcall/label_cell.py` -- so what the
     # interpreter judges on the map is outlined on the picture as well. The
     # WHITE RING is a locator and nothing more: its radius is a fixed fraction
     # of the chip width, which is a fixed ~7 screen pixels at every width, and
@@ -502,7 +501,7 @@ def main() -> None:
                         help="say what would be baked; no Earth Engine")
     args = parser.parse_args()
 
-    batch = json.loads(args.batch.read_text())
+    batch = json.loads(args.batch.read_text(encoding="utf-8"))
     # Read the version ONCE, off the batch as it was on disk. Every scheme in
     # this run is stale or none of them are -- see the note in `bake`.
     stale = (batch.get("chips") or {}).get("version") != CHIP_BAKE_VERSION
@@ -522,7 +521,7 @@ def main() -> None:
         return
     # Write then rename so interruption cannot leave a truncated batch file.
     tmp = args.batch.with_suffix(".json.part")
-    tmp.write_text(json.dumps(batch, indent=1))
+    tmp.write_text(json.dumps(batch, indent=1), encoding="utf-8")
     os.replace(tmp, args.batch)
     print(f"  wrote {args.batch}  (chips.combos = {meta['combos']})")
 

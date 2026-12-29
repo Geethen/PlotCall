@@ -1,0 +1,34 @@
+name: Something went wrong
+description: Labels, imagery, the app or a command did not behave as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Remove sample coordinates you cannot share, your Sheet address and any key.
+        If labels seem to be missing, do not clear your browser data.
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, what did you expect, and what happened?
+    validations: { required: true }
+  - type: dropdown
+    id: labels
+    attributes:
+      label: Could it have changed, lost or revealed labels?
+      options: ["Not sure", "Yes", "No"]
+    validations: { required: true }
+  - type: dropdown
+    id: storage
+    attributes:
+      label: Where are labels stored?
+      options: ["Local server", "Google Sheet", "Browser only", "Does not apply"]
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: PlotCall version or commit, browser and operating system
+  - type: textarea
+    id: config
+    attributes:
+      label: The relevant part of plotcall.yaml, or a screenshot
