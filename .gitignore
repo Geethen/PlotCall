@@ -236,3 +236,6 @@ credentials.json
 
 # npm
 node_modules/
+
+# The built documentation site
+/app/docs/

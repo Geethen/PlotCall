@@ -5,6 +5,12 @@ on:
     branches: [main]
     paths:
       - 'app/**'
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'tools/docs_hooks.py'
+      - 'src/plotcall/**'
+      - 'CHANGELOG.md'
+      - 'CONTRIBUTING.md'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -133,6 +139,19 @@ jobs:
             app/*.html app/js/boot.js
           grep -q "js/app.js?v=${GITHUB_SHA::12}" app/label_app.html
           grep -q "js/settings.js?v=${GITHUB_SHA::12}" app/js/boot.js
+
+      # Beside the app, at /docs/. A campaign in a repository of its own does not
+      # need a copy, and must not fail to deploy because of one.
+      - uses: actions/setup-python@v5
+        if: github.repository == 'Geethen/PlotCall'
+        with:
+          python-version: '3.12'
+      - name: Build the documentation site
+        if: github.repository == 'Geethen/PlotCall'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e . --group docs
+          mkdocs build --site-dir app/docs
 
       - name: Upload app artifact
         uses: actions/upload-pages-artifact@v3

@@ -1,13 +1,13 @@
 campaign,batch_id,point_id,lon,lat,class_2018,class_2024,transition,is_change,flags,confidence,notes,channel,rank,expert_id,labeller,labelled_at,seconds_on_point
-worked-example,w001,w01,10.7522,59.9139,nature,nature,Nature -> Nature,0,,high,simulated,random,1,ben,Ben (simulated),2026-01-13T09:00:00.000Z,45
-worked-example,w001,w02,10.8204,59.8911,built,built,Built-up -> Built-up,0,,high,simulated,random,2,ben,Ben (simulated),2026-01-13T09:02:00.000Z,47
-worked-example,w001,w03,10.6377,59.9502,nature,nature,Nature -> Nature,0,,high,simulated,random,3,ben,Ben (simulated),2026-01-13T09:04:00.000Z,49
-worked-example,w001,w04,10.9581,59.9718,nature,nature,Nature -> Nature,0,,low,simulated,random,4,ben,Ben (simulated),2026-01-13T09:06:00.000Z,51
-worked-example,w001,w05,11.0416,59.8203,nature,built,Nature -> Built-up,1,,high,simulated,random,5,ben,Ben (simulated),2026-01-13T09:08:00.000Z,53
-worked-example,w001,w06,10.7043,59.7420,crop,crop,Cropland -> Cropland,0,,high,simulated,random,6,ben,Ben (simulated),2026-01-13T09:10:00.000Z,55
-worked-example,w001,w07,10.9120,59.8655,nature,built,Nature -> Built-up,1,,high,simulated,uncertainty,7,ben,Ben (simulated),2026-01-13T09:12:00.000Z,57
-worked-example,w001,w08,11.1302,59.9333,nature,built,Nature -> Built-up,1,,low,simulated,uncertainty,8,ben,Ben (simulated),2026-01-13T09:14:00.000Z,59
-worked-example,w001,w09,10.8867,59.7008,,,,,uninterpretable,low,simulated,uncertainty,9,ben,Ben (simulated),2026-01-13T09:16:00.000Z,61
-worked-example,w001,w10,11.0055,60.0127,crop,crop,Cropland -> Cropland,0,,high,simulated,uncertainty,10,ben,Ben (simulated),2026-01-13T09:18:00.000Z,63
-worked-example,w001,w11,10.5698,59.8406,nature,built,Nature -> Built-up,1,,high,simulated,uncertainty,11,ben,Ben (simulated),2026-01-13T09:20:00.000Z,65
-worked-example,w001,w12,10.7911,59.6532,built,built,Built-up -> Built-up,0,,high,simulated,uncertainty,12,ben,Ben (simulated),2026-01-13T09:22:00.000Z,67
+worked-example,w001,w01,10.7522,59.9139,nature,nature,Nature -> Nature,0,,3,simulated,random,1,ben,Ben (simulated),2026-01-13T09:00:00.000Z,45
+worked-example,w001,w02,10.8204,59.8911,built,built,Built-up -> Built-up,0,,3,simulated,random,2,ben,Ben (simulated),2026-01-13T09:02:00.000Z,47
+worked-example,w001,w03,10.6377,59.9502,nature,nature,Nature -> Nature,0,,3,simulated,random,3,ben,Ben (simulated),2026-01-13T09:04:00.000Z,49
+worked-example,w001,w04,10.9581,59.9718,nature,nature,Nature -> Nature,0,,1,simulated,random,4,ben,Ben (simulated),2026-01-13T09:06:00.000Z,51
+worked-example,w001,w05,11.0416,59.8203,nature,built,Nature -> Built-up,1,,3,simulated,random,5,ben,Ben (simulated),2026-01-13T09:08:00.000Z,53
+worked-example,w001,w06,10.7043,59.7420,crop,crop,Cropland -> Cropland,0,,3,simulated,random,6,ben,Ben (simulated),2026-01-13T09:10:00.000Z,55
+worked-example,w001,w07,10.9120,59.8655,nature,built,Nature -> Built-up,1,,3,simulated,uncertainty,7,ben,Ben (simulated),2026-01-13T09:12:00.000Z,57
+worked-example,w001,w08,11.1302,59.9333,nature,built,Nature -> Built-up,1,,1,simulated,uncertainty,8,ben,Ben (simulated),2026-01-13T09:14:00.000Z,59
+worked-example,w001,w09,10.8867,59.7008,,,,,uninterpretable,1,simulated,uncertainty,9,ben,Ben (simulated),2026-01-13T09:16:00.000Z,61
+worked-example,w001,w10,11.0055,60.0127,crop,crop,Cropland -> Cropland,0,,3,simulated,uncertainty,10,ben,Ben (simulated),2026-01-13T09:18:00.000Z,63
+worked-example,w001,w11,10.5698,59.8406,nature,built,Nature -> Built-up,1,,3,simulated,uncertainty,11,ben,Ben (simulated),2026-01-13T09:20:00.000Z,65
+worked-example,w001,w12,10.7911,59.6532,built,built,Built-up -> Built-up,0,,3,simulated,uncertainty,12,ben,Ben (simulated),2026-01-13T09:22:00.000Z,67

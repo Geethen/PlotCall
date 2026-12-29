@@ -20,7 +20,7 @@ Columns are matched **by name**, so their order does not matter.
 | `rank`, `score` | no | Your own ordering or model score. |
 | `cell_km` | no | Width of the dashed context square, in km. Default 5. |
 | `reference` | calibration only | The agreed answer for a calibration point. |
-| `assigned` | label audit only | The label the point already has. See [Label audit](../../app/README.md#label-audit). |
+| `assigned` | label audit only | The label the point already has. See [Label audit](run-a-campaign.md#label-audit). |
 | `primary_expert` | no | The reader id assigned to the point, e.g. `e1`. |
 | `required_readers` | no | Reader ids separated by `\|`, e.g. `e1\|e2`. |
 
@@ -113,6 +113,6 @@ Serve the app, open the first batch and step through five points. The yellow squ
 | Points in the sea or the wrong continent | lat/lon swapped, or projected coordinates | Check with `range(out$lat)`, then transform to 4326 |
 | `candidates need lon/lat; missing [...]` | The columns have other names | Rename them to `lon`/`lat` |
 | Fewer points in the batches than rows in the CSV | Rows with an empty `lon` or `lat` are dropped | Fill or remove them deliberately |
-| Ids look like `p000123` | No `id` column was found | Add or rename your id column |
+| Ids look like `b000123` | No `id` column was found | Add or rename your id column |
 
 Back to the [README](../../README.md) · [All guides](README.md)

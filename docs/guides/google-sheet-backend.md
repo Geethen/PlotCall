@@ -86,6 +86,7 @@ To keep the address:
 - **Do not rename header cells.** The script ignores the header text and writes by position, so a renamed header only misleads whoever reads the Sheet. It does not move the data.
 - **Do not share the Sheet with labellers, or with "Anyone with the link".** They do not need it, and every extra editor can read your Script Properties.
 - **Do not treat `SUBMIT_TOKEN` as a password.** It is in the page's settings, so every visitor to the page has it. It only discourages spam.
+- **Do not treat the collected labels as private.** Anyone with the `/exec` address and the token, which the page contains, may be able to read them back. Do not collect anything this way that needs real access control.
 - **Do not click through the "unverified" warning for code you did not write or read.** That code could act on your Google account.
 - **Do not choose "New deployment" to update.** It changes the `/exec` address.
 - **Do not reuse an expert id for a different person.** Ids are part of each row's key. Names can change.
