@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import io
-import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -114,6 +113,16 @@ def fill_calls(frame: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
+def sample_key(frame: pd.DataFrame) -> list[str]:
+    """The columns that name one sample. `point_id` alone does not: every batch,
+    and every campaign, may number its points from zero."""
+    return [c for c in ("campaign", "batch_id", "point_id") if c in frame.columns]
+
+
+def n_samples(frame: pd.DataFrame) -> int:
+    return len(frame.drop_duplicates(sample_key(frame)))
+
+
 def dedupe(frame: pd.DataFrame) -> pd.DataFrame:
     """Keep the newest call per (campaign, batch, point, expert).
 
@@ -124,7 +133,13 @@ def dedupe(frame: pd.DataFrame) -> pd.DataFrame:
     Apps Script uses for upserts.
     """
     if "labelled_at" in frame.columns:
-        frame = frame.sort_values("labelled_at")
+        # As times, not text: "10:00:00.5Z" sorts before "10:00:00Z" as text.
+        # A row with no readable time never outranks one that has it.
+        times = pd.to_datetime(frame["labelled_at"], format="ISO8601", utc=True,
+                               errors="coerce")
+        frame = (frame.assign(_time=times)
+                 .sort_values("_time", kind="stable", na_position="first")
+                 .drop(columns="_time"))
     who = who_column(frame)
     keys = [c for c in ("campaign", "batch_id", "point_id", who)
             if c in frame.columns]
@@ -307,13 +322,19 @@ def yield_by_channel(frame: pd.DataFrame,
     back uninterpretable, because those consumed interpreter time and returned
     nothing. Dividing by usable rows only would flatter every channel by exactly
     its own failure rate.
+
+    A point read by several people counts once in all, shared equally between
+    their calls, so the yields in a channel never add up to more than 1.
     """
     frame = frame.copy()
     frame["channel"] = frame["channel"].fillna("(unstamped)")
-    attempted = frame.groupby("channel")["point_id"].nunique()
+    key = ["channel", *sample_key(frame)]
+    frame[key] = frame[key].fillna("")          # groupby would drop these rows
+    attempted = frame.drop_duplicates(key).groupby("channel").size()
+    frame["_share"] = 1 / frame.groupby(key, dropna=False)["transition"].transform("size")
     good = usable(frame)
     classes = classes if classes is not None else change_classes(frame)
-    counts = (good.groupby(["channel", "transition"])["point_id"].nunique()
+    counts = (good.groupby(["channel", "transition"])["_share"].sum()
               .unstack(fill_value=0))
     counts = counts.reindex(index=attempted.index, columns=classes, fill_value=0)
     rate = counts.div(attempted, axis=0)
@@ -352,9 +373,10 @@ def agreement(frame: pd.DataFrame) -> tuple[int, float, pd.DataFrame]:
     call = frame["transition"].astype("string").fillna("").str.strip()
     frame["_call"] = call.where(call != "", "(not interpretable)").astype(str)
     who = who_column(frame)
-    grouped = frame.groupby(["batch_id", "point_id"])["_call"]
-    repeats = grouped.nunique(dropna=False)
-    multi = frame.groupby(["batch_id", "point_id"])[who].nunique()
+    key = sample_key(frame)
+    frame[key] = frame[key].fillna("")          # groupby would drop these rows
+    repeats = frame.groupby(key)["_call"].nunique(dropna=False)
+    multi = frame.groupby(key)[who].nunique()
     doubled = multi[multi > 1].index
     if not len(doubled):
         return 0, float("nan"), pd.DataFrame()
@@ -362,12 +384,11 @@ def agreement(frame: pd.DataFrame) -> tuple[int, float, pd.DataFrame]:
     # Which pairs of calls disagree, so the legend boundary at fault is visible
     # rather than just the headline rate.
     rows = []
-    indexed = frame.set_index(["batch_id", "point_id"])
-    for key in doubled:
-        calls = sorted(set(indexed.loc[[key], "_call"]))
+    indexed = frame.set_index(key)
+    for sample in doubled:
+        calls = sorted(set(indexed.loc[[sample], "_call"]))
         if len(calls) > 1:
-            rows.append({"batch_id": key[0], "point_id": key[1],
-                         "calls": " | ".join(calls)})
+            rows.append({**dict(zip(key, sample)), "calls": " | ".join(calls)})
     return len(doubled), agreed / len(doubled), pd.DataFrame(rows)
 
 
@@ -417,8 +438,8 @@ def report(all_rows: pd.DataFrame, binding: str | None = None) -> None:
     changes = change_classes(frame)
     report_classes = changes + ((binding,) if binding and binding not in changes
                                 else ())
-    print(f"\n{len(frame)} rows, {frame['point_id'].nunique()} distinct points, "
-          f"{good['point_id'].nunique()} with a usable call")
+    print(f"\n{len(frame)} rows, {n_samples(frame)} distinct points, "
+          f"{n_samples(good)} with a usable call")
 
     flags = frame.get("flags", pd.Series(dtype=str)).fillna("").astype(str)
     n = max(len(frame), 1)
@@ -453,10 +474,14 @@ def report(all_rows: pd.DataFrame, binding: str | None = None) -> None:
     uninterpretable_report(frame)
 
     print("\nby batch:")
-    per_batch = frame.groupby("batch_id").agg(
+    many = "campaign" in frame.columns and frame["campaign"].nunique() > 1
+    if many:
+        print("  ! several campaigns are pooled here. Use --campaign to report one.")
+    per_batch = frame.groupby(["campaign", "batch_id"] if many else ["batch_id"]).agg(
         n=("point_id", "nunique"),
         change=("is_change", lambda s: pd.to_numeric(s, errors="coerce").sum()))
     for batch, row in per_batch.iterrows():
+        batch = " / ".join(map(str, batch)) if many else batch
         print(f"  {batch:<12} {int(row['n']):>5} points"
               + (f", {int(row['change']):>4} change" if has_change else ""))
 

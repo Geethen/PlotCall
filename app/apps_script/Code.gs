@@ -118,6 +118,8 @@ var MAP_COLS = ['epsg', 'cell_x', 'cell_y', 'year_shown', 'cell_mask',
 // on the right too. NOT in COLS: a campaign's own class columns start straight
 // after COLS, and a longer COLS would write over them.
 var AUDIT_COLS = ['assigned', 'blind_transition', 'mismatch_reason'];
+// Which calibration a row came from, `teach` or `qualify`. On the right as well.
+var CALIBRATION_COLS = ['stage'];
 
 /** Every column in the sheet, in order: COLS, then the ones added since.
  *  `rows` (a POST) may add more; call that form only under the write lock. */
@@ -130,7 +132,8 @@ function columns_(sh, rows) {
   var before = cols.length;
   (rows || []).forEach(function (r) {
     Object.keys(r).forEach(function (k) {
-      if ((CLASS_COL.test(k) || MAP_COLS.indexOf(k) >= 0 || AUDIT_COLS.indexOf(k) >= 0)
+      if ((CLASS_COL.test(k) || MAP_COLS.indexOf(k) >= 0 || AUDIT_COLS.indexOf(k) >= 0
+           || CALIBRATION_COLS.indexOf(k) >= 0)
           && cols.indexOf(k) < 0)
         cols.push(k);
     });
@@ -902,21 +905,21 @@ function doGet(e) {
 
   var sh = sheet_(SHEET_NAME, COLS);
   var last = sh.getLastRow();
-  if (last < 2 && action !== 'mine')
+  if (last < 2 && action !== 'mine' && action !== 'export')
     return json_({ ok: true, batches: {}, labelled: [], rows: [] });
   var n = last - 1;
 
   if (action === 'labelled') {
-    var want = e.parameter.batch || '';
-    // Three columns, not twenty-five: this is the most frequently polled action
+    var want = e.parameter.batch || '', of = e.parameter.campaign || '';
+    // Four columns, not twenty-five: this is the most frequently polled action
     // in the app and it needs the batch, the point and who holds it.
-    var text = readCache_('labelled:' + last + ':' + want, function () {
-      var ids = sh.getRange(2, COL.batch_id + 1, n, 2).getValues();   // batch, point
+    var text = readCache_('labelled:' + last + ':' + JSON.stringify([of, want]), function () {
+      var ids = sh.getRange(2, COL.campaign + 1, n, 3).getValues();   // campaign, batch, point
       var who = sh.getRange(2, COL.expert_id + 1, n, 1).getValues();
       var held = [];
       for (var i = 0; i < n; i++)
-        if (!want || String(ids[i][0]) === want)
-          held.push({ point_id: ids[i][1], expert_id: who[i][0] });
+        if ((!want || String(ids[i][1]) === want) && (!of || String(ids[i][0]) === of))
+          held.push({ point_id: ids[i][2], expert_id: who[i][0] });
       return JSON.stringify({ ok: true, labelled: held });
     });
     return ContentService.createTextOutput(text)
@@ -965,7 +968,7 @@ function doGet(e) {
       for (var k2 = 0; k2 < cols.length; k2++) {
         var v = data[m][k2];
         v = (v === null || v === undefined) ? '' : String(v);
-        cells.push(/[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+        cells.push(/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
       }
       csv.push(cells.join(','));
     }

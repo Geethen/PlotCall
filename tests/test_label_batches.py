@@ -71,13 +71,26 @@ def test_rank_is_per_table_not_per_batch():
     assert [p["rank"] for p in last] == [9, 10]
 
 
-def test_unknown_columns_reach_the_interpreter_as_meta():
-    points = to_points(candidates(3), "coverage")
-    assert points[0]["meta"]["worldcover"] == "bare"
+def test_a_column_is_shown_before_the_call_only_when_it_says_so():
+    """`model_class` and `slope` look the same from here, so neither is shown
+    until the call is saved unless its name asks for it."""
+    frame = candidates(3).assign(model_class="forest", show_slope=12)
+    points = to_points(frame, "coverage")
+    assert points[0]["meta"] == {"slope": 12.0}
+    assert points[0]["meta_after"] == {"worldcover": "bare", "model_class": "forest"}
     assert points[0]["channel"] == "coverage"
     assert points[0]["score"] == pytest.approx(1.0)
     # first-class fields are not duplicated into meta
-    assert "lon" not in points[0]["meta"]
+    assert "lon" not in points[0]["meta_after"]
+
+
+def test_model_outputs_go_where_the_app_hides_them():
+    frame = candidates(2).assign(prior=['{"A": 0.9}', "0.7"], conformal_set=['["A", "B"]', None])
+    first, second = to_points(frame, None)
+    assert first["prior"] == {"A": 0.9} and first["conformal_set"] == ["A", "B"]
+    assert not {"prior", "conformal_set"} & {*first["meta"], *first["meta_after"]}
+    # not the shape the app draws: kept, and still hidden
+    assert "prior" not in second and second["meta_after"]["prior"] == "0.7"
 
 
 def test_points_are_json_serialisable():
@@ -412,3 +425,19 @@ def test_an_audit_batch_hides_everything_that_gives_the_label_away(tmp_path, mon
     assert all(p["meta"] == {} for p in batch["points"])
     [entry] = json.loads((tmp_path / "index.json").read_text())["batches"]
     assert entry["audit"] is True
+
+
+def test_the_annual_values_are_read_on_the_cells_own_grid():
+    """A median has no projection. Without `crs` Earth Engine samples it on a
+    lon/lat grid, which can return the neighbouring pixel."""
+    from unittest.mock import MagicMock, patch
+    import build_batch_evidence as bbe
+    ee, image = MagicMock(), MagicMock()
+    for name in ("normalizedDifference", "rename", "addBands", "select"):
+        getattr(image, name).return_value = image
+    image.reduceRegion.return_value.getInfo.return_value = {"ndvi": 0.5}
+    with patch.object(bbe, "_masked_s2"), patch.object(bbe, "_composite", return_value=image), \
+            patch.object(bbe, "_scene_count"):
+        got = bbe._timeline_cell(ee, {"lon": 5.3, "lat": 60.4}, {}, 10, 2020)
+    assert got["ndvi"] == 0.5
+    assert image.reduceRegion.call_args.kwargs["crs"] == "EPSG:32632"

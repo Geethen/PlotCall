@@ -332,15 +332,29 @@ const Outbox = {
   // labels wait apart: one queue would post one study's labels to another's.
   KEY: 'recover-labels:outbox' + (CFG.fileId ? ':' + CFG.fileId : ''),
   _cache: null,
-  all() {
-    if (Outbox._cache) return Outbox._cache;
-    try { Outbox._cache = JSON.parse(localStorage.getItem(Outbox.KEY) || '{}'); }
-    catch (e) { Outbox._cache = {}; }
-    return Outbox._cache;
+  //: Keys this browser refused to store, held in this tab's memory only.
+  _unsaved: new Set(),
+  all() { return Outbox._cache || Outbox.refresh(); },
+  /** Read the queue again. EVERY TAB SHARES IT: a tab that wrote back its own
+   *  copy would erase what another tab had queued since. A row that has not
+   *  changed stays the same object, because sendGroup compares by identity. */
+  refresh() {
+    const mine = Outbox._cache || {};
+    let stored;
+    try { stored = JSON.parse(localStorage.getItem(Outbox.KEY) || '{}'); }
+    catch (e) { return (Outbox._cache = mine); }
+    for (const [k, rec] of Object.entries(stored))
+      if (mine[k] && mine[k].labelled_at === rec.labelled_at) stored[k] = mine[k];
+    for (const k of Outbox._unsaved) if (mine[k]) stored[k] = mine[k];
+    return (Outbox._cache = stored);
   },
+  /** False when the browser would not store it (full, or private mode). */
   _flush() {
-    try { localStorage.setItem(Outbox.KEY, JSON.stringify(Outbox._cache)); }
-    catch (e) { console.warn('localStorage full', e); }
+    try {
+      localStorage.setItem(Outbox.KEY, JSON.stringify(Outbox._cache));
+      Outbox._unsaved.clear();
+      return true;
+    } catch (e) { console.warn('localStorage full', e); return false; }
   },
   //: The sheet's key, exactly. Two experts holding the same point in the same
   //: batch are two rows there and must be two entries here, or one of them is
@@ -348,10 +362,17 @@ const Outbox = {
   key: r => [r.campaign, r.batch_id, r.point_id, r.expert_id || ''].join('\u0000'),
   // A demo label must never wait here: the queue is shared by every campaign on
   // this address, and the next one with a backend would send it.
-  add(rec) { if (CFG.demo) return; Outbox.all()[Outbox.key(rec)] = rec; Outbox._flush(); },
+  /** True once the label is safely stored. */
+  add(rec) {
+    if (CFG.demo) return true;
+    const k = Outbox.key(rec);
+    Outbox.refresh()[k] = rec;
+    Outbox._unsaved.add(k);
+    return Outbox._flush();
+  },
   drop(keys) {
-    const all = Outbox.all();
-    for (const k of keys) delete all[k];
+    const all = Outbox.refresh();
+    for (const k of keys) { delete all[k]; Outbox._unsaved.delete(k); }
     Outbox._flush();
   },
   size() { return Object.keys(Outbox.all()).length; },
@@ -882,8 +903,8 @@ function normalisePoints(raw, batchId) {
       rank: numOr(props.rank, idx + 1),
       score: numOr(props.score, null),
       cell_km: numOr(props.cell_km, 5),
-      prior: props.prior || null,
-      conformal_set: props.conformal_set || null,
+      prior: fromText(props.prior),
+      conformal_set: fromText(props.conformal_set),
       // Who owes this point a reading. Baked into the batch by
       // build_label_batches.py so the queues are right with no network at all --
       // two experts opening a batch offline used to both see every point as
@@ -921,7 +942,11 @@ function normalisePoints(raw, batchId) {
         : (typeof props.assigned === 'string' && props.assigned
            ? props.assigned.split('|').map(s => s.trim()).filter(Boolean) : null),
       assigned_note: props.assigned_note || null,
-      meta: props.meta || stripKnown(props)
+      // Shown from the start: only what the person who built the batch marked as
+      // context. Every other column waits for the save, because nothing here can
+      // tell `slope` from `model_class`.
+      meta: props.meta || otherColumns(props, true),
+      meta_after: props.meta_after || (props.meta ? {} : otherColumns(props, false))
     };
   }).filter(p => isFinite(p.lon) && isFinite(p.lat));
 }
@@ -935,12 +960,23 @@ function numOr(value, fallback) {
 
 const KNOWN = new Set(['id','point_id','plot_id','cell_id','lon','lat','longitude',
   'latitude','x','y','channel','rank','score','cell_km','prior','conformal_set',
-  'reference','meta','geometry','type','primary_expert','required_readers',
+  'reference','meta','meta_after','geometry','type','primary_expert','required_readers',
   'evidence','cell','assigned','assigned_note','wayback']);
-function stripKnown(props) {
+/** The columns the app does not know: those named `show_…`, or all the others.
+ *  SHOW_PREFIX in src/build_label_batches.py is the same rule. */
+function otherColumns(props, shown) {
   const out = {};
-  for (const k of Object.keys(props)) if (!KNOWN.has(k)) out[k] = props[k];
+  for (const k of Object.keys(props)) {
+    if (KNOWN.has(k) || k.startsWith('show_') !== shown) continue;
+    out[shown ? k.slice(5) : k] = props[k];
+  }
   return out;
+}
+/** A model output that came through a CSV is JSON in a text cell. */
+function fromText(v) {
+  if (typeof v !== 'string') return v || null;
+  try { const got = JSON.parse(v); return got && typeof got === 'object' ? got : null; }
+  catch (e) { return null; }
 }
 
 function parseBatch(text, name) {
@@ -1004,7 +1040,7 @@ function parseCSV(text) {
     else if (c !== '\r') field += c;
   }
   if (field.length || row.length) { row.push(field); rows.push(row); }
-  const head = rows.shift().map(h => h.trim());
+  const head = (rows.shift() || []).map(h => h.trim());
   // Every field stays a STRING. Coercing "looks numeric" to a number turned a
   // point_id of 0012 into 12, which silently breaks the join back to the
   // candidate table -- and the breakage only shows up a round later, when
@@ -1104,8 +1140,8 @@ function adoptBatch(batch) {
     if (rec && !rec._synced) Outbox.add(rec);
   $('batch-line').innerHTML = esc(batch.batch_id) + ' · '
     + batch.points.length + ' samples'
-    + (batch.audit || batch.channel === 'audit' ? ' · <b>label audit</b>'
-       : batch.channel ? ' · <b>' + esc(batch.channel) + '</b> channel' : '')
+    // Never the channel: it says why these samples were chosen (`renderMeta`).
+    + (batch.audit || batch.channel === 'audit' ? ' · <b>label audit</b>' : '')
     + (batch.calibration
        ? ' · <b style="color:var(--violet)">calibration'
          + (batch.stage ? ' · ' + esc(batch.stage) : '') + '</b>' : '');
@@ -1550,6 +1586,8 @@ function saveCurrent(advance) {
     notes: $('notes').value.trim(),
     calibration: S.batch.calibration ? 1 : '',
     reference: S.batch.calibration ? (p.reference || '') : '',
+    // `teach` or `qualify`: label_rounds.py scores them apart.
+    ...(S.batch.calibration && S.batch.stage ? { stage: S.batch.stage } : {}),
     channel: p.channel || '',
     rank: p.rank ?? '',
     score: p.score ?? '',
@@ -1577,7 +1615,7 @@ function saveCurrent(advance) {
   // full-batch LS.save is not: it is a JSON.stringify of every label in the
   // batch, on the Enter path, for a copy the outbox already holds. Deferred to
   // idle, with a pagehide flush.
-  Outbox.add(rec);
+  const stored = Outbox.add(rec);
   delete S.drafts[p.id];
   markLabelsDirty();
   noteCalibration(p, rec);
@@ -1587,7 +1625,7 @@ function saveCurrent(advance) {
   // Enter is work on the path with the tightest budget in the app.
   if (!identityWasLocked) { identityWasLocked = true; renderIdentity(); }
   queueSync();
-  toastSaved(rec);
+  toastSaved(rec, stored);
   perfMark('saveAck', Date.now() - t0);
   // An audit call that matches nothing on file stays put until it has a reason
   // or a revision: the reveal is on this point, and moving on hides it.
@@ -1609,6 +1647,13 @@ function markLabelsDirty() {
 function flushLabels() {
   if (!labelsDirty || !S.batch) return;
   labelsDirty = false;
+  // The same batch may be open in another tab: keep the newer call per sample
+  // rather than writing this tab's copy over it.
+  for (const [id, rec] of Object.entries(LS.load(S.batch.batch_id))) {
+    const here = S.labels[id];
+    if (!here || String(rec.labelled_at || '') > String(here.labelled_at || ''))
+      S.labels[id] = rec;
+  }
   LS.save(S.batch.batch_id, S.labels);
   LS.saveDrafts(S.batch.batch_id, S.drafts);
 }
@@ -1635,7 +1680,13 @@ function toast(html, ms) {
   toastTimer = setTimeout(() => { el.style.display = 'none'; }, ms || TOAST_MS);
   return el;
 }
-function toastSaved(rec) {
+function toastSaved(rec, stored = true) {
+  if (!stored) {
+    const warn = toast('<b>This browser could not store that label.</b> Keep this tab '
+      + 'open and press Export now, then free some space.');
+    if (warn) clearTimeout(toastTimer);          // stays until the next save
+    return;
+  }
   const what = SCHEME.said(rec) || 'cannot interpret';
   const el = toast('Saved · <b>' + esc(what) + '</b> '
     + '<button id="toast-undo" title="Return to that sample with the answer '
@@ -2313,6 +2364,8 @@ function renderMeta(p) {
     if (p.rank != null) why.push(['rank in batch', p.rank]);
     if (p.score != null) why.push(['acquisition score', Number(p.score).toFixed(4)]);
     if (p.channel) why.push(['channel', p.channel]);
+    for (const [k, v] of Object.entries(p.meta_after || {}))
+      if (v !== '' && v != null) why.push([k.replace(/_/g, ' '), v]);
   }
   const sec = $('sec-meta');
   if (!about.length && !why.length) { sec.style.display = 'none'; return; }
@@ -4654,7 +4707,7 @@ async function sendGroup(group) {
   // only because the contract in Code.gs guarantees the field is present.
   const took = new Set(body.accepted || group.rows.map(r => r.point_id));
   const done = [];
-  const held = Outbox.all();
+  const held = Outbox.refresh();
   group.rows.forEach((rec, n) => {
     if (!took.has(rec.point_id)) return;
     // ONLY IF IT IS STILL THE ROW WE SENT. `group.rows` was snapshotted before
@@ -4689,6 +4742,7 @@ async function sendGroup(group) {
 async function syncNow() {
   if (!CFG.sheetUrl) { syncState('local'); return; }
   if (S.syncing) return;
+  Outbox.refresh();                  // rows another tab queued, then closed
   const groups = Outbox.groups();
   if (!groups.length) { syncState('accepted'); return; }
   if (!SCHEME.legacyColumns() && !SYNC.columnsOk && !(await syncPing())) {
@@ -4851,9 +4905,8 @@ async function pullSheetState(batch) {
   if (!CFG.sheetUrl) return;
   const who = Expert.id();
   const gen = ++pullGen;
-  // plotcall.py keeps one file per campaign, and config.js can name another
-  // campaign than the YAML it reads. A Sheet is asked exactly as before.
-  const filed = CFG.localServer ? { campaign: batch.campaign } : {};
+  // Several campaigns can share one Sheet, and their batches the same ids.
+  const filed = { campaign: batch.campaign };
 
   // Both GETs at once. They are independent, and Apps Script cold start is
   // 2-5 s — running them in series doubled a stall the interpreter sits through
@@ -4881,6 +4934,7 @@ async function pullSheetState(batch) {
   if (mineBody && !mineBody._err) {
     let restored = 0;
     for (const row of (mineBody.rows || [])) {
+      if (row.campaign && String(row.campaign) !== batch.campaign) continue;
       const rec = fromSheetRow(row);
       const local = S.labels[rec.point_id];
       // The local copy wins only if it is actually newer. Otherwise the sheet
@@ -4980,14 +5034,15 @@ function renderOthers(point) {
 const AUDIT_COLS = ['assigned', 'blind_transition', 'mismatch_reason'];
 const EXPORT_COLS = SCHEME.columns();
 function exportCols(records) {
-  return records.some(r => r.blind_transition) ? EXPORT_COLS.concat(AUDIT_COLS) : EXPORT_COLS;
+  return EXPORT_COLS.concat(records.some(r => r.stage) ? ['stage'] : [],
+    records.some(r => r.blind_transition) ? AUDIT_COLS : []);
 }
 
 function toCSV(records, cols) {
   cols = cols || exportCols(records);
   const q = v => {
     const s = Array.isArray(v) ? v.join('|') : (v == null ? '' : String(v));
-    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   };
   return cols.join(',') + '\n'
     + records.map(r => cols.map(c => q(r[c])).join(',')).join('\n') + '\n';
@@ -5049,10 +5104,13 @@ function recordFromExport(r) {
 function importLabels(rows) {
   const me = Expert.id();
   const byBatch = {};
-  let queued = 0, mine = 0, foreign = 0;
+  const campaign = S.batch ? S.batch.campaign : CFG.campaign;
+  let queued = 0, mine = 0, foreign = 0, elsewhere = 0;
   for (const raw of rows) {
     const rec = recordFromExport(raw);
     if (!rec.point_id || !rec.batch_id) continue;
+    // Another campaign's row would land on the sample with the same ids here.
+    if (rec.campaign && rec.campaign !== campaign) { elsewhere++; continue; }
     Outbox.add(rec); queued++;
     const who = String(rec.expert_id || '');
     if (who && me && who !== me) { foreign++; continue; }
@@ -5082,7 +5140,7 @@ function importLabels(rows) {
     const p = S.points[S.i];
     if (p && S.labels[p.id]) loadForm(S.labels[p.id]);
   }
-  return { queued, mine, foreign, restored, unknown,
+  return { queued, mine, foreign, restored, unknown, elsewhere,
            batches: Object.keys(byBatch) };
 }
 
@@ -5090,7 +5148,9 @@ function importLabelsAndReport(rows, name) {
   const r = importLabels(rows);
   if (!r.queued) {
     setLoading('Nothing to restore',
-      'That file appears to be a label export but contains no labels linked to '
+      r.elsewhere ? 'Every label in that file belongs to another campaign. Open that '
+        + 'campaign to restore them.'
+      : 'That file appears to be a label export but contains no labels linked to '
       + 'both a sample and a batch.');
     return;
   }
@@ -5104,6 +5164,8 @@ function importLabelsAndReport(rows, name) {
   if (r.foreign) bits.push('<li><b>' + r.foreign + '</b> were labelled by '
     + 'somebody else. They are queued to sync under <i>their</i> id, and are '
     + 'deliberately not shown as yours.</li>');
+  if (r.elsewhere) bits.push('<li><b>' + r.elsewhere + '</b> belong to another '
+    + 'campaign and were left out.</li>');
   if (r.unknown) bits.push('<li><b>' + r.unknown + '</b> refer to samples that are '
     + 'not in this batch. They will still sync.</li>');
   setLoading('Restored ' + r.queued + ' label' + (r.queued === 1 ? '' : 's'),

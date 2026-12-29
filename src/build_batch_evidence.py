@@ -42,10 +42,12 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+import label_cell
+
 #: Stamped into every batch this writes. **Bump it whenever a recipe below
 #: changes** -- a silently changed recipe is the one way a point-values table can
 #: be wrong and still look right, and the app renders this next to the heading.
-EVIDENCE_VERSION = "ev2"
+EVIDENCE_VERSION = "ev3"
 
 #: The window the timeline covers. 2017 is the first full Sentinel-2 year;
 #: the far end runs past 2024 so a change dated to the last year of the label
@@ -432,6 +434,7 @@ def _timeline_cell(ee, point: dict, season: dict, scale: int,
     under concurrency, and losing a year to one would show up as a gap in the
     chart that looks exactly like a cloudy season."""
     geom = ee.Geometry.Point([float(point["lon"]), float(point["lat"])])
+    crs = f"EPSG:{label_cell.utm_epsg(float(point['lon']), float(point['lat']))}"
     blank = {"ndvi": None, "ndmi": None, "nbr": None, "n": None,
              "bands": {b: None for b in S2_BANDS}}
     for attempt in range(tries):
@@ -445,8 +448,10 @@ def _timeline_cell(ee, point: dict, season: dict, scale: int,
                      .addBands(_scene_count(ee, col)))
             # reduceRegion, not reduceRegions: a plain dict keyed by band name,
             # with none of the single-band output-naming trap `_reduce` dodges.
+            # The cell's own UTM grid, spelled out: a median has none, and Earth
+            # Engine would read it on a lon/lat grid that can land next door.
             got = image.reduceRegion(reducer=ee.Reducer.first(), geometry=geom,
-                                     scale=scale, tileScale=TILE_SCALE
+                                     scale=scale, crs=crs, tileScale=TILE_SCALE
                                      ).getInfo() or {}
             return {"ndvi": _round(got.get("ndvi"), 4),
                     "ndmi": _round(got.get("ndmi"), 4),

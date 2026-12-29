@@ -159,3 +159,47 @@ def test_audit_rows_are_reported_apart_from_the_round(capsys):
     out = capsys.readouterr().out
     assert "1 blind calls (33.3%)" in out
     assert "revised" in out and "no reason given" in out
+
+
+# ── one sample is (campaign, batch, point) ──────────────────────────────────
+def test_the_same_ids_in_two_campaigns_are_not_a_second_reading():
+    df = frame([dict(row("p1", "e1", "A"), campaign="one"),
+                dict(row("p1", "e2", "B"), campaign="two")])
+    assert agreement(df)[0] == 0
+
+
+def test_a_missing_campaign_does_not_drop_the_row():
+    df = frame([dict(row("p1", e, "A"), campaign=None) for e in ("e1", "e2")])
+    assert agreement(df)[:2] == (1, 1.0)
+
+
+def test_yield_counts_the_same_id_in_two_batches_as_two_samples():
+    df = frame([dict(row("0", "e1", "A -> B"), channel="random", is_change=1),
+                dict(row("0", "e1", "A -> C"), batch_id="b2", channel="random", is_change=1)])
+    rate = label_rounds.yield_by_channel(df).loc["random"]
+    assert rate["points_attempted"] == 2
+    assert rate["A -> B"] == rate["A -> C"] == 0.5
+
+
+def test_a_sample_its_readers_disagree_on_is_shared_between_their_calls():
+    df = frame([dict(row("0", "e1", "A -> B"), channel="random", is_change=1),
+                dict(row("0", "e2", "A -> C"), channel="random", is_change=1),
+                dict(row("1", "e1", ""), channel="random", is_change="")])
+    rate = label_rounds.yield_by_channel(df).loc["random"]
+    assert rate["points_attempted"] == 2
+    assert rate["A -> B"] == rate["A -> C"] == 0.25
+
+
+def test_the_newest_call_wins_by_time_and_not_by_spelling():
+    df = frame([dict(row("0", "e1", "new"), labelled_at="2026-02-02T10:00:00.500Z"),
+                dict(row("0", "e1", "old"), labelled_at="2026-02-02T10:00:00Z"),
+                dict(row("0", "e1", "undated"), labelled_at="")])
+    assert list(label_rounds.dedupe(df)["transition"]) == ["new"]
+
+
+def test_pooled_campaigns_are_said_to_be_pooled(capsys):
+    df = frame([dict(row("0", "e1", "A"), campaign=c, is_change=0, channel="random")
+                for c in ("one", "two")])
+    label_rounds.report(df)
+    out = capsys.readouterr().out
+    assert "2 distinct points" in out and "one / b" in out and "--campaign" in out

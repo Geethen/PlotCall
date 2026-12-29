@@ -6,7 +6,11 @@ No version has been released yet, so earlier changes are grouped by date.
 
 ## Unreleased
 
-**Before you upgrade:** to use label audits with a Google Sheet, redeploy the current `Code.gs`. Until then, audit labels stay on the reader's computer.
+**Before you upgrade:**
+
+- Redeploy the current `Code.gs` if you use a Google Sheet. Until then, audit labels stay on the reader's computer, calibration stages are not stored, and campaigns that share a Sheet can still see which samples the other has labelled.
+- Rebuild batches made from a table with extra columns, such as a model's class. Older batch files still show those columns before the reader answers.
+- Run `label_rounds.py` again on rounds that pool several batches or campaigns, or where readers disagreed. Yield and agreement may change.
 
 ### Added
 
@@ -17,6 +21,9 @@ No version has been released yet, so earlier changes are grouped by date.
 
 ### Changed
 
+- **Extra columns in a points file are hidden until the reader has saved.** Before, they were shown at once, so a column such as `model_class` gave the model's answer away. To show one from the start, start its name with `show_`, for example `show_slope`.
+- In round reports, a sample whose readers disagree is shared equally between their answers, so the yields in a channel never add up to more than 100%.
+- Annual Sentinel-2 values are read on the label cell's own UTM grid. Before, they could come from a neighbouring pixel. The evidence version is now `ev3`.
 - Capture dates for upcoming samples are looked up in the background.
 - The batch list shows readers' names instead of their IDs.
 - The legend for a map layer has its own box.
@@ -24,6 +31,14 @@ No version has been released yet, so earlier changes are grouped by date.
 
 ### Fixed
 
+- The page header no longer says how a batch was selected, for example "uncertainty channel".
+- A model's `prior` and `conformal_set` from a points file are shown only after the save, as intended.
+- Round reports no longer treat the same sample ID in two batches or campaigns as one sample.
+- The teaching or qualification stage is saved with each calibration label, so the two are reported separately.
+- Campaigns that share a Google Sheet no longer restore each other's labels, and importing another campaign's export is refused.
+- Two open tabs no longer remove each other's unsent labels.
+- The app says so when the browser cannot store a label. It used to say "Saved".
+- Exporting from an empty Google Sheet gives an empty table instead of an error.
 - A failed capture-date lookup now says so and can be retried. It was reported as missing data.
 - Esri's global base map is no longer reported as having a capture date.
 
