@@ -2,9 +2,15 @@
 
 Changes that matter to people running or labelling a campaign. The layout follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-No version has been released yet, so earlier changes are grouped by date.
+Changes made before the first release are grouped by date.
 
 ## Unreleased
+
+Nothing yet.
+
+## 0.1.0 - 2026-12-29
+
+The first numbered release.
 
 **Before you upgrade:**
 
