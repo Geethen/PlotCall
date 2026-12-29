@@ -100,11 +100,11 @@ jobs:
           PY_CONST = r'^%s = "([^"]+)"'
           JS_CONST = r"^const %s = '([^']+)'"
           want = {}
-          for kind, src, name in (
-                  ("chips", "src/plotcall/build_batch_chips.py", "CHIP_BAKE_VERSION"),
-                  ("dense", "src/plotcall/build_batch_dense.py", "DENSE_BAKE_VERSION")):
+          for kind, src, js, name in (
+                  ("chips", "src/plotcall/build_batch_chips.py", "app/js/filmstrip.js", "CHIP_BAKE_VERSION"),
+                  ("dense", "src/plotcall/build_batch_dense.py", "app/js/evidence.js", "DENSE_BAKE_VERSION")):
               builder = const(src, name, PY_CONST)
-              app = const("app/js/app.js", name, JS_CONST)
+              app = const(js, name, JS_CONST)
               if builder != app:
                   print(f"::error::{name} is {builder!r} in {src} and {app!r} in "
                         f"the app -- every bake would fall back")
@@ -124,6 +124,15 @@ jobs:
                       fail = 1
           sys.exit(fail)
           PY
+
+      # Browsers may keep a file for ten minutes. Without this, a page opened just
+      # after a deployment could run new files beside old ones.
+      - name: Give each file an address of its own for this version
+        run: |
+          sed -i -E "s#(src|href)=\"((js/)?[a-z_]+\.(js|css))\"#\1=\"\2?v=${GITHUB_SHA::12}\"#g" \
+            app/*.html app/js/boot.js
+          grep -q "js/app.js?v=${GITHUB_SHA::12}" app/label_app.html
+          grep -q "js/settings.js?v=${GITHUB_SHA::12}" app/js/boot.js
 
       - name: Upload app artifact
         uses: actions/upload-pages-artifact@v3

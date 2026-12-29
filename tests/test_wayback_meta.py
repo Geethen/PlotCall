@@ -45,7 +45,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[1]
-APP = ROOT / "app" / "js" / "app.js"
+PAGE = (ROOT / "app" / "label_app.html").read_text(encoding="utf-8")
+#: The labelling app's files, joined in the order the page loads them.
+APP_SOURCE = "\n".join(
+    (ROOT / "app" / f).read_text(encoding="utf-8")
+    for f in re.findall(r'<script src="(js/[^"]+)"', PAGE))
 NODE = shutil.which("node") or shutil.which("nodejs")
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="node not installed")
@@ -64,9 +68,9 @@ def _fn(name: str) -> str:
     braces and skips line comments and string literals, which is all this file
     needs.
     """
-    text = APP.read_text(encoding="utf-8")
+    text = APP_SOURCE
     m = re.search(rf"^(?:async )?function {re.escape(name)}\(", text, re.M)
-    assert m, f"{name} not found in {APP.name}"
+    assert m, f"{name} not found in app/js"
     i = text.index("{", m.start())
     depth, j, n = 0, i, len(text)
     while j < n:
@@ -476,7 +480,7 @@ def test_partial_dates_are_usable_downstream():
 def test_the_readout_never_interpolates_a_null_date():
     """`'<b>' + m.date + '</b>'` printed the string "null" for the base-map
     case, which is what the report of this bug looked like on screen."""
-    src = APP.read_text(encoding="utf-8")
+    src = APP_SOURCE
     i = src.index("const fmtM = m =>")
     fmt = src[i:src.index("\n\n", i)]
     assert "wbDateWords" in fmt, "fmtM no longer routes through wbDateWords"

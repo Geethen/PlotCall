@@ -141,6 +141,8 @@ jobs:
       - name: Type-check and build the map mode
         working-directory: mapper
         run: npm ci && npm run typecheck && npm run build
+      - name: The labelling app's files define every name they use
+        run: node tools/check_names.mjs
       - name: The committed build is this source
         run: |
           if [[ -n "$(git status --porcelain app/map app/map_app.html)" ]]; then

@@ -2,14 +2,14 @@
 // The campaign's own map layers, from `layers:` in plotcall.yaml.
 //
 // js/settings.js has already checked them. This turns each into the shape
-// app.js's built-in reference layers have, so one set of buttons, one opacity
+// the app's built-in reference layers have, so one set of buttons, one opacity
 // slider, one legend and one error message serve both:
 //
 //   build(p) -> {image, vis}   drawn by Earth Engine, minted per sample
 //   source() -> raster source  drawn by the browser, no Earth Engine at all
 //
-// A CLASSIC SCRIPT, loaded before app.js. `ee`, `eeBox`, `esc`, `swatchLegend`
-// and `rampLegend` are app.js globals, used only when a layer is drawn.
+// A CLASSIC SCRIPT, loaded before core.js. `ee`, `eeBox`, `esc`, `swatchLegend`
+// and `rampLegend` are globals of the app, used only when a layer is drawn.
 
 /** RGB triples for the palette, for the pixel function a COG needs. */
 function paletteRgb(palette) {

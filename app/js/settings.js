@@ -5,10 +5,10 @@
 // the setup page (js/setup.js) and CI all validate through `fromYaml`, so there
 // is no second schema to drift. docs/configuration.md is the prose version.
 //
-// WHY A SYNCHRONOUS REQUEST. app.js is a classic script that reads its config
+// WHY A SYNCHRONOUS REQUEST. core.js is a classic script that reads its config
 // at the top level (`const CFG = …`, then `CLASSES`, `ROSTER`), and boot.js
 // `document.write`s this file straight after config.js so it runs in that gap.
-// A `fetch` would resolve after app.js had already run on the defaults. A
+// A `fetch` would resolve after core.js had already run on the defaults. A
 // same-origin synchronous XHR of a few KB keeps the order without a build step.
 //
 // PRECEDENCE. config.js loads first; a value it sets (non-empty) WINS over the
@@ -31,7 +31,7 @@
     if (!root.PLOTCALL_NO_BOOT) api.boot(root);
   }
 })(typeof self !== 'undefined' ? self : this, function () {
-  //: The built-in flags and their keys -- MUST MATCH `ALL_FLAGS` in app.js.
+  //: The built-in flags and their keys -- MUST MATCH `ALL_FLAGS` in core.js.
   const FLAG_KEYS = { unsure: 'U', uninterpretable: 'K', mixed: 'M',
                       imagery_gap: 'G', transient_change: 'T', interesting: 'R' };
   //: Flags that only mean something when two dates are compared.
@@ -142,7 +142,7 @@
   }
 
   /**
-   * The YAML document as the flat keys app.js reads, plus what is wrong with it.
+   * The YAML document as the flat keys core.js reads, plus what is wrong with it.
    * `errors` stop the app. Only keys the document sets are returned, so the
    * app's own defaults still apply to everything else.
    */

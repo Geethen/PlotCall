@@ -14,6 +14,30 @@
 // of them into a no-op that wipes the document instead, and the failure looks
 // like a blank page rather than an error.
 
+// --- 0. All of the app, or none of it ---------------------------------------
+// The app is several files. If one does not arrive, the rest would still run,
+// and a reader could label without, say, the part that hides the model's answer.
+// app.js does not start the app when this says that a file is missing.
+/** @type {string[]} */
+var MISSING_FILES = [];
+window.addEventListener('error', function (e) {
+  if (!(e.target instanceof HTMLScriptElement)) return;
+  if (!/(^|\/)js\/[^/]+$/.test((e.target.getAttribute('src') || '').split('?')[0])) return;
+  MISSING_FILES.push(e.target.getAttribute('src') || '');
+  var show = function () {
+    var box = document.getElementById('loading');
+    var msg = document.getElementById('loading-msg');
+    var sub = document.getElementById('loading-sub');
+    if (!box || !msg || !sub) return;
+    box.style.display = '';
+    msg.textContent = 'PlotCall did not load completely';
+    sub.textContent = 'Check your connection and reload the page. '
+      + 'Labels you have already saved are still in this browser.';
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
+  else show();
+}, true);
+
 // --- 1. Theme -------------------------------------------------------------
 // Read here, in the head, rather than in initChrome(): a theme applied after
 // the first paint is a white flash on every load for whoever chose dark, and
@@ -58,7 +82,7 @@ if (typeof maplibregl === 'undefined'
 // --- 4. plotcall.yaml -------------------------------------------------------
 // After config.js, because settings.js merges the YAML UNDER whatever config.js
 // set (see PRECEDENCE in js/settings.js). Both are written, not loaded with
-// `defer`, for the same ordering reason as above: app.js reads the result at
+// `defer`, for the same ordering reason as above: core.js reads the result at
 // its top level. js-yaml is vendored like MapLibre -- same origin, no CDN.
 document.write('<script src="vendor/js-yaml.min.js"><\/script>');
 document.write('<script src="js/settings.js"><\/script>');

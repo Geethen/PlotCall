@@ -17,7 +17,7 @@
      of them written into the app rather than configured:
        'self'                     vendor/, js/, config.js
        unpkg.com                  the MapLibre fallback in js/boot.js, SRI-pinned
-       cdn.jsdelivr.net           the Earth Engine SDK (EE_SDK in js/app.js)
+       cdn.jsdelivr.net           the Earth Engine SDK (EE_SDK in js/ee_connect.js)
        accounts.google.com        the Google sign-in library that SDK needs
      gstatic.com and apis.google.com are there because the sign-in library
      fetches its own code from them.
@@ -545,18 +545,37 @@
      loaded by js/boot.js from config.js, before any of this runs. A missing
      config.js is still fine -- the app falls back to its defaults.
 
-     ORDER MATTERS, and these are classic scripts sharing one global scope,
-     exactly as the single block did. cell.js and chips.js define no state and
-     run nothing at load; app.js is the one with top-level statements, so it
-     goes last. Both of the others have a Python counterpart that must not
-     drift, and both are loaded whole by the tests that hold them to it --
-     see their headers. -->
+     ORDER MATTERS. These are classic scripts sharing one global scope, as if
+     they were one file. A function may call one in a later file, as long as
+     nothing calls it while the page loads. app.js starts the app, so it goes
+     last. cell.js, chips.js and part of wayback.js have a Python counterpart
+     that must not drift: see their headers. -->
 <script src="js/cell.js"></script>
 <script src="js/chips.js"></script>
 <script src="js/scheme.js"></script>
 <script src="js/layers.js"></script>
 <script src="js/live_evidence.js"></script>
 <script src="js/campaign_file.js"></script>
+<script src="js/core.js"></script>
+<script src="js/identity.js"></script>
+<script src="js/batches.js"></script>
+<script src="js/call_form.js"></script>
+<script src="js/queue.js"></script>
+<script src="js/calibration.js"></script>
+<script src="js/navigation.js"></script>
+<script src="js/blinding.js"></script>
+<script src="js/progress.js"></script>
+<script src="js/map.js"></script>
+<script src="js/wayback.js"></script>
+<script src="js/sync.js"></script>
+<script src="js/import_export.js"></script>
+<script src="js/ee_connect.js"></script>
+<script src="js/ee_layers.js"></script>
+<script src="js/inspector.js"></script>
+<script src="js/evidence.js"></script>
+<script src="js/filmstrip.js"></script>
+<script src="js/lightbox.js"></script>
+<script src="js/prefetch.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
